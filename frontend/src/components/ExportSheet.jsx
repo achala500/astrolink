@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
-import { 
-  X, 
-  Download, 
-  Share2, 
-  Layers, 
-  Clock, 
-  Sparkles, 
-  Activity, 
-  Compass, 
-  Check, 
+import {
+  X,
+  Download,
+  Share2,
+  Layers,
+  Clock,
+  Sparkles,
+  Activity,
+  Compass,
+  Check,
   FileText,
-  Image,
-  Loader2
+  Image as ImageIcon,
+  Loader2,
+  FileCode2,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
@@ -22,11 +23,11 @@ export default function ExportSheet({
   telemetry,
   gpsCoords,
   backendUrl,
-  previewUrl
+  previewUrl,
 }) {
-  const [downloadingTiff, setDownloadingTiff] = useState(false);
-  const [downloadedTiff, setDownloadedTiff] = useState(false);
-  const [downloadingPreview, setDownloadingPreview] = useState(false);
+  const [activeJob, setActiveJob] = useState(null); // 'tiff' | 'tiff_proc' | 'fits' | 'png' | 'share'
+  const [completedJob, setCompletedJob] = useState(null);
+  const [errorMsg, setErrorMsg] = useState(null);
 
   if (!isOpen) return null;
 
@@ -44,227 +45,241 @@ export default function ExportSheet({
     return `${mins}m ${secs}s`;
   };
 
-  // 1. Download Master 16-Bit Linear Scientific TIFF
-  const handleDownloadTiff = async () => {
+  const triggerDownload = async (jobKey, url, filename) => {
     try {
-      setDownloadingTiff(true);
+      setErrorMsg(null);
+      setActiveJob(jobKey);
       soundEngine.playClick();
 
-      const exportEndpoint = `${backendUrl || ''}/api/export`;
-      const response = await fetch(exportEndpoint);
+      const response = await fetch(url);
       if (!response.ok) {
-        throw new Error(`Export failed: ${response.statusText}`);
+        throw new Error(`Export failed (${response.status})`);
       }
 
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
+      const objUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = `AstroLink_Master_16bit_${Date.now()}.tiff`;
+      a.href = objUrl;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
-      window.URL.revokeObjectURL(url);
+      window.URL.revokeObjectURL(objUrl);
       document.body.removeChild(a);
 
-      setDownloadedTiff(true);
+      setCompletedJob(jobKey);
       soundEngine.playFrameCaptured();
-      setTimeout(() => setDownloadedTiff(false), 3000);
+      setTimeout(() => setCompletedJob(null), 2800);
     } catch (err) {
-      alert(`Export error: ${err.message}`);
+      setErrorMsg(err.message || 'Export error');
     } finally {
-      setDownloadingTiff(false);
+      setActiveJob(null);
     }
   };
 
-  // 2. Download or Share 1080p JPEG/WebP Preview Frame
-  const handleSharePreview = async (format = 'webp') => {
+  const handleShareWebp = async () => {
     soundEngine.playClick();
     if (!previewUrl) return;
-
     try {
-      setDownloadingPreview(true);
+      setActiveJob('share');
       const res = await fetch(previewUrl);
       const blob = await res.blob();
-      const ext = format === 'jpeg' ? 'jpg' : 'webp';
-      const mime = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
-      const file = new File([blob], `AstroLink_Preview_${Date.now()}.${ext}`, { type: mime });
-
+      const file = new File([blob], `AstroLink_Master_${Date.now()}.webp`, { type: 'image/webp' });
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
-          title: 'AstroLink Stacking Session',
-          text: `Deep sky stack: ${stackCount} frames, ${formatDuration(totalExp)}, +${snrGain.toFixed(1)}dB SNR.`,
-          files: [file]
+          title: 'AstroLink Deep-Sky Master',
+          text: `${stackCount} stacked subframes, ${formatDuration(totalExp)}, +${snrGain.toFixed(1)}x SNR.`,
+          files: [file],
         });
       } else {
-        const url = window.URL.createObjectURL(blob);
+        const objUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = url;
-        a.download = `AstroLink_Preview_${Date.now()}.${ext}`;
+        a.href = objUrl;
+        a.download = `AstroLink_Preview_${Date.now()}.webp`;
         document.body.appendChild(a);
         a.click();
-        window.URL.revokeObjectURL(url);
+        window.URL.revokeObjectURL(objUrl);
         document.body.removeChild(a);
       }
-    } catch {
-      // Fallback
+      setCompletedJob('share');
+      setTimeout(() => setCompletedJob(null), 2500);
+    } catch (err) {
+      setErrorMsg(err.message || 'Preview share failed');
     } finally {
-      setDownloadingPreview(false);
+      setActiveJob(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center pointer-events-auto">
-      {/* Backdrop */}
-      <div 
-        onClick={onClose}
-        className="absolute inset-0 bg-black/75 backdrop-blur-md transition-opacity duration-300 animate-fade-in"
-      />
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-auto">
+      <div onClick={onClose} className="absolute inset-0 bg-black/80 backdrop-blur-md" />
 
-      {/* Sheet Content */}
-      <div 
-        className={`relative z-10 w-full max-w-xl rounded-t-[32px] sm:rounded-3xl border border-b-0 sm:border-b shadow-2xl p-6 sm:p-7 flex flex-col gap-6 animate-scale-in transition-all duration-300 ${
-          isCrimson 
-            ? 'bg-black/95 border-red-900/50 text-red-500 shadow-red-950/30' 
-            : 'bg-slate-950/95 border-white/10 text-slate-200 shadow-black/80'
+      <div
+        className={`relative z-10 w-full max-w-xl rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
+          isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel text-[#F4F3EF]'
         }`}
       >
-        {/* Handle */}
-        <div className="w-12 h-1.5 rounded-full mx-auto opacity-30 bg-current -mt-2 mb-1" />
+        <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
 
-        {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-2xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/10 text-slate-100'}`}>
+            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
               <Download className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold tracking-tight">Master Output</h2>
-              <p className="text-[11px] opacity-60">Full-Quality 16-Bit Scientific TIFF & High-Res Share</p>
+              <h2 className="text-sm font-semibold tracking-tight">Scientific Master Export</h2>
+              <p className="font-instrument text-[10px] opacity-55">
+                32-Bit FITS · 16-Bit Linear & Neural TIFF · Stretched PNG/WebP
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100 transition-colors"
+            className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Telemetry Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="p-3 rounded-2xl bg-white/[0.03] border border-inherit/15">
-            <div className="text-[10px] uppercase tracking-wider opacity-60 flex items-center gap-1 mb-1">
-              <Layers className="w-3.5 h-3.5" /> Clean Frames
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+            <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
+              <Layers className="w-3 h-3" /> Subs
             </div>
-            <div className="text-sm font-mono font-bold">{stackCount} stacked</div>
-            <div className="text-[10px] opacity-60 mt-0.5">100% Accepted</div>
+            <div className="text-sm font-instrument font-semibold">{stackCount}</div>
           </div>
 
-          <div className="p-3 rounded-2xl bg-white/[0.03] border border-inherit/15">
-            <div className="text-[10px] uppercase tracking-wider opacity-60 flex items-center gap-1 mb-1">
-              <Clock className="w-3.5 h-3.5" /> Total Light
+          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+            <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
+              <Clock className="w-3 h-3" /> Integration
             </div>
-            <div className="text-sm font-mono font-bold">{formatDuration(totalExp)}</div>
-            <div className="text-[10px] opacity-60 mt-0.5">Deep integration</div>
+            <div className="text-sm font-instrument font-semibold">{formatDuration(totalExp)}</div>
           </div>
 
-          <div className="p-3 rounded-2xl bg-white/[0.03] border border-inherit/15">
-            <div className="text-[10px] uppercase tracking-wider opacity-60 flex items-center gap-1 mb-1">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" /> SNR Gain
+          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+            <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
+              <Sparkles className="w-3 h-3 text-[#E5A93C]" /> SNR Boost
             </div>
-            <div className="text-sm font-mono font-bold text-amber-400">+{snrGain.toFixed(1)} dB</div>
-            <div className="text-[10px] opacity-60 mt-0.5">Dynamic range boost</div>
+            <div className="text-sm font-instrument font-semibold text-[#E5A93C]">+{snrGain.toFixed(1)}x</div>
           </div>
 
-          <div className="p-3 rounded-2xl bg-white/[0.03] border border-inherit/15">
-            <div className="text-[10px] uppercase tracking-wider opacity-60 flex items-center gap-1 mb-1">
-              <Activity className="w-3.5 h-3.5" /> Sharpness
+          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+            <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
+              <Activity className="w-3 h-3" /> Median FWHM
             </div>
-            <div className="text-sm font-mono font-bold">{fwhm > 0 ? `${fwhm.toFixed(2)}px` : '–'}</div>
-            <div className="text-[10px] opacity-60 mt-0.5">{fwhm <= 2.5 ? 'Airy disk limit' : 'Focus stable'}</div>
+            <div className="text-sm font-instrument font-semibold">{fwhm > 0 ? `${fwhm.toFixed(2)}px` : '–'}</div>
           </div>
         </div>
 
-        {/* GPS Observation Metadata */}
-        <div className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.02] border border-inherit/10 text-xs">
-          <div className="flex items-center gap-2 opacity-80">
+        <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/[0.07] text-xs">
+          <div className="flex items-center gap-2 opacity-75">
             <Compass className="w-4 h-4" />
-            <span>Observing Site Geolocation:</span>
+            <span>Observing Site Coordinates</span>
           </div>
-          <div className="font-mono font-semibold">
-            {gpsCoords ? `${gpsCoords.lat.toFixed(4)}°, ${gpsCoords.lon.toFixed(4)}°` : 'Offline (Local)'}
-          </div>
+          <span className="font-instrument text-[11px]">
+            {gpsCoords ? `${gpsCoords.lat.toFixed(4)}°, ${gpsCoords.lon.toFixed(4)}°` : 'Offline Local'}
+          </span>
         </div>
 
-        {/* Save Options (Full Quality TIFF vs Shareable Preview) */}
-        <div className="flex flex-col gap-2.5">
-          {/* Option 1: 16-Bit Scientific TIFF */}
+        {errorMsg && (
+          <div className="p-3 rounded-xl border border-[#D93829]/40 bg-[#D93829]/10 text-xs text-[#fca5a5] font-instrument">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="space-y-2.5">
+          {/* 16-Bit Linear TIFF */}
           <button
+            id="export-tiff-linear"
             type="button"
-            onClick={handleDownloadTiff}
-            disabled={downloadingTiff || stackCount === 0}
-            className={`w-full h-14 rounded-2xl flex items-center justify-between px-5 font-semibold text-xs tracking-wider uppercase transition-all active:scale-98 shadow-xl ${
-              stackCount === 0
-                ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
-                : downloadedTiff
-                  ? 'bg-emerald-600 text-white'
-                  : isCrimson
-                    ? 'bg-red-600 text-black hover:bg-red-500 shadow-red-600/30'
-                    : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-emerald-500/25'
+            disabled={!!activeJob || stackCount === 0}
+            onClick={() =>
+              triggerDownload(
+                'tiff',
+                `${backendUrl || ''}/api/export?format=tiff`,
+                `AstroLink_Master_Linear16_${Date.now()}.tiff`
+              )
+            }
+            className={`w-full h-12 rounded-full flex items-center justify-between px-5 font-semibold text-xs tracking-wider uppercase transition-all active:scale-98 disabled:opacity-40 ${
+              completedJob === 'tiff'
+                ? 'bg-[#38B2AC] text-black'
+                : isCrimson
+                  ? 'bg-red-600 text-black hover:bg-red-500'
+                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
             }`}
           >
-            <div className="flex items-center gap-2.5">
-              {downloadingTiff ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : downloadedTiff ? (
-                <Check className="w-4 h-4" />
-              ) : (
-                <FileText className="w-4 h-4" />
-              )}
-              <span>
-                {downloadingTiff 
-                  ? 'Writing Uncompressed TIFF...' 
-                  : downloadedTiff 
-                    ? '16-Bit TIFF Saved' 
-                    : 'Save Full-Quality 16-Bit TIFF'}
-              </span>
-            </div>
-            <span className="font-mono opacity-60 text-[10px] lowercase">.tiff (linear)</span>
+            <span className="flex items-center gap-2">
+              {activeJob === 'tiff' ? <Loader2 className="w-4 h-4 animate-spin" /> : completedJob === 'tiff' ? <Check className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+              <span>Download 16-Bit Linear Master TIFF</span>
+            </span>
+            <span className="font-instrument text-[10px] opacity-70">.tiff</span>
           </button>
 
-          {/* Option 2: Shareable High-Res JPEG / WebP */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* 32-Bit FITS & Processed Neural TIFF */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
+              id="export-fits-32"
               type="button"
-              onClick={() => handleSharePreview('jpeg')}
-              disabled={!previewUrl || downloadingPreview}
-              className={`h-12 px-4 rounded-2xl flex items-center justify-center gap-2 font-semibold text-xs tracking-wider uppercase transition-all active:scale-98 border ${
-                !previewUrl || downloadingPreview
-                  ? 'opacity-40 cursor-not-allowed border-transparent bg-slate-900 text-slate-600'
-                  : isCrimson
-                    ? 'border-red-900/50 bg-red-950/20 hover:bg-red-900/40 text-red-300'
-                    : 'border-white/15 bg-white/5 hover:bg-white/10 text-slate-200'
-              }`}
+              disabled={!!activeJob || stackCount === 0}
+              onClick={() =>
+                triggerDownload(
+                  'fits',
+                  `${backendUrl || ''}/api/export?format=fits&processed=true`,
+                  `AstroLink_Master_32bit_${Date.now()}.fits`
+                )
+              }
+              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
             >
-              {downloadingPreview ? <Loader2 className="w-4 h-4 animate-spin" /> : <Image className="w-4 h-4" />}
-              <span>Share JPEG</span>
+              {activeJob === 'fits' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCode2 className="w-4 h-4" />}
+              <span>{completedJob === 'fits' ? '32-Bit FITS Saved' : '32-Bit Scientific FITS'}</span>
             </button>
 
             <button
+              id="export-tiff-neural"
               type="button"
-              onClick={() => handleSharePreview('webp')}
-              disabled={!previewUrl || downloadingPreview}
-              className={`h-12 px-4 rounded-2xl flex items-center justify-center gap-2 font-semibold text-xs tracking-wider uppercase transition-all active:scale-98 border ${
-                !previewUrl || downloadingPreview
-                  ? 'opacity-40 cursor-not-allowed border-transparent bg-slate-900 text-slate-600'
-                  : isCrimson
-                    ? 'border-red-900/50 bg-red-950/20 hover:bg-red-900/40 text-red-300'
-                    : 'border-white/15 bg-white/5 hover:bg-white/10 text-slate-200'
-              }`}
+              disabled={!!activeJob || stackCount === 0}
+              onClick={() =>
+                triggerDownload(
+                  'tiff_proc',
+                  `${backendUrl || ''}/api/export?format=tiff&processed=true`,
+                  `AstroLink_Neural_16bit_${Date.now()}.tiff`
+                )
+              }
+              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
             >
-              {downloadingPreview ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
-              <span>Share WebP</span>
+              {activeJob === 'tiff_proc' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+              <span>{completedJob === 'tiff_proc' ? 'Neural TIFF Saved' : 'Neural-Graded 16-Bit TIFF'}</span>
+            </button>
+          </div>
+
+          {/* Display PNG & Share WebP */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              id="export-png-display"
+              type="button"
+              disabled={!!activeJob || stackCount === 0}
+              onClick={() =>
+                triggerDownload(
+                  'png',
+                  `${backendUrl || ''}/api/export?format=png&processed=true`,
+                  `AstroLink_Display_${Date.now()}.png`
+                )
+              }
+              className="h-11 px-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+            >
+              {activeJob === 'png' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+              <span>Save Display PNG</span>
+            </button>
+
+            <button
+              id="export-share-webp"
+              type="button"
+              disabled={!previewUrl || !!activeJob}
+              onClick={handleShareWebp}
+              className="h-11 px-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+            >
+              {activeJob === 'share' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
+              <span>Share WebP Preview</span>
             </button>
           </div>
         </div>

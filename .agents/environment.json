@@ -1,0 +1,9 @@
+{
+  "install": "sed -i '/case \\$- in/,/esac/d' ~/.bashrc 2>/dev/null || true && sudo DEBIAN_FRONTEND=noninteractive apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgl1 libglib2.0-0t64 libgomp1 libgphoto2-6t64 gphoto2 libraw23t64 && python3 -m pip install --no-input -r requirements.txt bandit pip-audit && npm --prefix frontend ci --no-audit --no-fund && npm --prefix frontend run build",
+  "terminals": [
+    {
+      "name": "AstroLink Station",
+      "command": "python3 -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8080"
+    }
+  ]
+}

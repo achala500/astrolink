@@ -1,39 +1,24 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { User, Camera } from 'lucide-react';
-import DynamicIsland from './components/DynamicIsland';
-import Viewport from './components/Viewport';
-import Dock from './components/Dock';
-import SessionSheet from './components/SessionSheet';
-import ExportSheet from './components/ExportSheet';
-import FeedbackSheet from './components/FeedbackSheet';
-import AuthModal from './components/AuthModal';
-import CameraModal from './components/CameraModal';
+import EditorialShowcase from './components/EditorialShowcase';
+import ObservatoryStudio from './components/ObservatoryStudio';
 import { soundEngine } from './utils/audio';
 
 export default function App() {
-  // Theme & Display State
+  // Active View: 'editorial' (Multimedia Website) | 'studio' (Live Observatory Studio)
+  const [activeView, setActiveView] = useState('editorial');
+
+  // Theme & OLED 656nm Crimson Mode
   const [isCrimson, setIsCrimson] = useState(() => {
     return localStorage.getItem('astrolink_crimson') === 'true';
   });
-  const [audioEnabled, setAudioEnabled] = useState(true);
 
-  // Optical & Processing Toggles
-  const [revealDeepSky, setRevealDeepSky] = useState(true);
-  const [clearCityGlow, setClearCityGlow] = useState(true);
-
-  // Intervalometer & Camera State
+  // Intervalometer & Sequence Settings
   const [exposureSeconds, setExposureSeconds] = useState(15);
   const [frameCount, setFrameCount] = useState(60);
   const [delaySeconds, setDelaySeconds] = useState(2.0);
   const [iso, setIso] = useState('1600');
   const [bulbMode, setBulbMode] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
-
-  // Sheets & Modals Visibility
-  const [sessionSheetOpen, setSessionSheetOpen] = useState(false);
-  const [exportSheetOpen, setExportSheetOpen] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [cameraModalOpen, setCameraModalOpen] = useState(false);
 
   // Telemetry & WebSocket State
   const [isConnected, setIsConnected] = useState(false);
@@ -42,11 +27,26 @@ export default function App() {
     totalExp: 0,
     fwhm: 0,
     snrGain: 0,
+    qualityScore: 0,
+    neuralProvider: 'ONNXRuntime',
+    computeMs: 0,
+    rejectedFrames: 0,
+    clippedPixels: 0,
+    ramMb: 0,
+    zoneFwhm: null,
+    histogram: null,
+    renderSettings: null,
+    subframes: [],
     alertMessage: null,
-    intervalometerRunning: false
+    intervalometerRunning: false,
+    license: null,
   });
   const [previewUrl, setPreviewUrl] = useState(null);
+  const [referencePreviewUrl, setReferencePreviewUrl] = useState(null);
+  const [starPsf, setStarPsf] = useState(null);
+  const [loadingPsf, setLoadingPsf] = useState(false);
   const [gpsCoords, setGpsCoords] = useState(null);
+  const [studioNotice, setStudioNotice] = useState(null);
 
   const wsRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
@@ -54,126 +54,131 @@ export default function App() {
   const prevStackCountRef = useRef(0);
   const wakeLockRef = useRef(null);
 
-  // Determine backend HTTP and WS URLs
-  const getBackendUrls = () => {
-    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    const host = isLocalhost ? '127.0.0.1:8080' : `${window.location.hostname}:8080`;
-    return {
-      wsUrl: `ws://${host}/ws`,
-      httpUrl: `http://${host}`,
-    };
-  };
+  // Clean relative/origin URL resolution (works on :8080, Vite :5173 proxy, and HTTPS reverse proxies)
+  const httpUrl = import.meta.env.VITE_BACKEND_URL || '';
+  const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = import.meta.env.VITE_WS_URL || `${wsProto}//${window.location.host}/ws`;
 
-  const { wsUrl, httpUrl } = getBackendUrls();
+  const showNotice = useCallback((msg) => {
+    setStudioNotice(msg);
+    setTimeout(() => setStudioNotice(null), 3500);
+  }, []);
 
-  // 1. WebSocket Auto-Reconnect with Exponential Backoff
-  const connectWebSocket = useCallback(() => {
-    if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
-      return;
-    }
+  useEffect(() => {
+    let unmounted = false;
 
-    try {
-      const socket = new WebSocket(wsUrl);
-      wsRef.current = socket;
-      socket.binaryType = 'blob';
+    const openSocket = () => {
+      if (
+        unmounted ||
+        (wsRef.current &&
+          (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING))
+      ) {
+        return;
+      }
 
-      socket.onopen = () => {
-        setIsConnected(true);
-        reconnectAttemptRef.current = 0;
-      };
+      try {
+        const socket = new WebSocket(wsUrl);
+        wsRef.current = socket;
+        socket.binaryType = 'blob';
 
-      socket.onmessage = (event) => {
-        // Handle Binary WebP preview frame
-        if (event.data instanceof Blob) {
-          const objectUrl = URL.createObjectURL(event.data);
-          setPreviewUrl(prev => {
-            if (prev && prev.startsWith('blob:')) {
-              URL.revokeObjectURL(prev);
-            }
-            return objectUrl;
-          });
-          return;
-        }
+        socket.onopen = () => {
+          setIsConnected(true);
+          reconnectAttemptRef.current = 0;
+        };
 
-        // Handle JSON Telemetry & Commands
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'telemetry') {
-            setTelemetry(() => {
-              // Trigger harmonious chime if new frame was added
+        socket.onmessage = (event) => {
+          if (event.data instanceof Blob) {
+            const objectUrl = URL.createObjectURL(event.data);
+            setPreviewUrl((prev) => {
+              if (prev && prev.startsWith('blob:')) {
+                URL.revokeObjectURL(prev);
+              }
+              return objectUrl;
+            });
+            return;
+          }
+
+          try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'telemetry') {
               if (data.stackCount > prevStackCountRef.current && data.stackCount > 0) {
                 soundEngine.playFrameCaptured();
               }
-              prevStackCountRef.current = data.stackCount;
+              prevStackCountRef.current = data.stackCount ?? 0;
 
               if (data.intervalometerRunning !== undefined) {
-                setIsRunning(data.intervalometerRunning);
+                setIsRunning(Boolean(data.intervalometerRunning));
               }
-              return data;
-            });
+              setTelemetry(data);
 
-            // If base64 preview is attached
-            if (data.preview && typeof data.preview === 'string') {
-              setPreviewUrl(data.preview);
+              if (data.preview && typeof data.preview === 'string') {
+                setPreviewUrl(data.preview);
+              } else if (data.stackCount === 0 && data.preview === null) {
+                setPreviewUrl(null);
+              }
+            } else if (data.type === 'star_psf') {
+              setStarPsf(data.data || null);
+              setLoadingPsf(false);
+            } else if (data.type === 'reference_preview') {
+              setReferencePreviewUrl(data.preview || null);
             }
+          } catch {
+            // Non-JSON payload
           }
-        } catch {
-          // Non-JSON message ignore
-        }
-      };
+        };
 
-      socket.onerror = () => {
-        socket.close();
-      };
+        socket.onerror = () => {
+          socket.close();
+        };
 
-      socket.onclose = () => {
+        socket.onclose = () => {
+          setIsConnected(false);
+          wsRef.current = null;
+          if (!unmounted) {
+            const backoff = Math.min(1000 * Math.pow(2, reconnectAttemptRef.current), 8000);
+            reconnectAttemptRef.current += 1;
+            reconnectTimeoutRef.current = setTimeout(openSocket, backoff);
+          }
+        };
+      } catch {
         setIsConnected(false);
-        wsRef.current = null;
+        if (!unmounted) {
+          reconnectTimeoutRef.current = setTimeout(openSocket, 3000);
+        }
+      }
+    };
 
-        // Exponential backoff reconnect: 1s, 2s, 4s, 8s max
-        const backoff = Math.min(1000 * Math.pow(2, reconnectAttemptRef.current), 8000);
-        reconnectAttemptRef.current += 1;
-        reconnectTimeoutRef.current = setTimeout(() => {
-          connectWebSocket();
-        }, backoff);
-      };
-    } catch {
-      setIsConnected(false);
-      reconnectTimeoutRef.current = setTimeout(() => {
-        connectWebSocket();
-      }, 3000);
-    }
-  }, [wsUrl]);
-
-  useEffect(() => {
-    connectWebSocket();
+    openSocket();
     return () => {
+      unmounted = true;
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [connectWebSocket]);
+  }, [wsUrl]);
 
-  // Send WebSocket Command Helper
-  const sendCommand = (cmdObj) => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(cmdObj));
-    } else {
-      alert('Telescope server is offline. Check connection to astrolink.local.');
-    }
-  };
+  // Initial status fetch so telemetry is populated immediately even before WS push
+  useEffect(() => {
+    fetch(`${httpUrl}/api/status`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) {
+          setTelemetry((prev) => ({ ...prev, ...data }));
+        }
+      })
+      .catch(() => {});
+  }, [httpUrl]);
 
-  // 2. Screen Wake Lock API (Keep phone display on during night session)
+  // Screen Wake Lock API for uninterrupted observing sessions
   useEffect(() => {
     const requestWakeLock = async () => {
       if ('wakeLock' in navigator) {
         try {
           wakeLockRef.current = await navigator.wakeLock.request('screen');
         } catch {
-          // Wake lock rejected or unsupported
+          // Unsupported or rejected
         }
       }
     };
-
     requestWakeLock();
 
     const handleVisibilityChange = () => {
@@ -181,7 +186,6 @@ export default function App() {
         requestWakeLock();
       }
     };
-
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -191,7 +195,7 @@ export default function App() {
     };
   }, []);
 
-  // 3. Device GPS Capture (Completely offline location coordinates)
+  // Offline Geolocation Coordinates
   useEffect(() => {
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
@@ -202,24 +206,31 @@ export default function App() {
             alt: pos.coords.altitude,
           });
         },
-        () => {
-          // Default or denied GPS permissions
-        },
+        () => {},
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 600000 }
       );
     }
   }, []);
 
-  // 4. OLED Astro Red Mode Persistence
-  const toggleCrimson = () => {
-    setIsCrimson(prev => {
+  const sendCommand = useCallback(
+    (cmdObj) => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify(cmdObj));
+      } else {
+        showNotice('Station link reconnecting...');
+      }
+    },
+    [showNotice]
+  );
+
+  const toggleCrimson = useCallback(() => {
+    setIsCrimson((prev) => {
       const next = !prev;
       localStorage.setItem('astrolink_crimson', String(next));
       return next;
     });
-  };
+  }, []);
 
-  // 5. Sequence Execution Handlers
   const handleStartSequence = () => {
     setIsRunning(true);
     sendCommand({
@@ -228,7 +239,7 @@ export default function App() {
       frame_count: Number(frameCount),
       delay_seconds: Number(delaySeconds),
       iso: iso === 'Auto' ? null : iso,
-      bulb_mode: Boolean(bulbMode)
+      bulb_mode: Boolean(bulbMode),
     });
   };
 
@@ -239,140 +250,187 @@ export default function App() {
 
   const handleResetStack = () => {
     prevStackCountRef.current = 0;
+    setPreviewUrl(null);
+    setReferencePreviewUrl(null);
+    setStarPsf(null);
     sendCommand({ command: 'RESET_STACK' });
   };
 
-  return (
-    <div className={`fixed inset-0 w-full h-[100dvh] overflow-hidden select-none ${
-      isCrimson ? 'theme-crimson bg-black text-red-500' : 'bg-black text-slate-100'
-    }`}>
-      {/* Top Bar Actions (Top-Left): Profile & Camera Hub */}
-      <div className="fixed top-4 left-4 z-40 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setAuthModalOpen(true);
-          }}
-          className={`h-10 px-3.5 rounded-full flex items-center gap-2 border shadow-xl backdrop-blur-xl transition-all duration-200 active:scale-90 ${
-            isCrimson
-              ? 'bg-black/90 border-red-900/50 text-red-400 hover:border-red-600'
-              : 'bg-slate-950/80 border-white/10 text-slate-200 hover:border-white/30'
-          }`}
-          title="Astronomer Profile & Offline/Cloud Status"
-        >
-          <User className="w-3.5 h-3.5 text-emerald-400" />
-          <span className="text-xs font-semibold uppercase tracking-wider hidden sm:inline">Profile</span>
-        </button>
+  const handleRunSimulation = useCallback(
+    async (target = 'orion') => {
+      setActiveView('studio');
+      prevStackCountRef.current = 0;
+      setPreviewUrl(null);
+      setReferencePreviewUrl(null);
+      setStarPsf(null);
+      setIsRunning(true);
 
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setCameraModalOpen(true);
-          }}
-          className={`h-10 px-3.5 rounded-full flex items-center gap-2 border shadow-xl backdrop-blur-xl transition-all duration-200 active:scale-90 ${
-            isCrimson
-              ? 'bg-black/90 border-red-900/50 text-red-400 hover:border-red-600'
-              : 'bg-slate-950/80 border-white/10 text-slate-200 hover:border-white/30'
-          }`}
-          title="Camera Tether, USB Detection & Multi-OS Connection"
-        >
-          <Camera className="w-3.5 h-3.5 text-blue-400" />
-          <span className="text-xs font-semibold uppercase tracking-wider hidden sm:inline">Camera Hub</span>
-        </button>
-      </div>
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            command: 'START_SIMULATION',
+            target,
+            frame_count: 8,
+            reset_first: true,
+          })
+        );
+        return;
+      }
 
-      {/* Dynamic Island Status Capsule & Atmospheric Alert HUD */}
-      <DynamicIsland
-        telemetry={telemetry}
-        isConnected={isConnected}
-        isCrimson={isCrimson}
-        audioEnabled={audioEnabled}
-        onToggleAudio={() => {
-          const next = soundEngine.toggleSound();
-          setAudioEnabled(next);
-        }}
-        gpsCoords={gpsCoords}
-      />
+      try {
+        const res = await fetch(`${httpUrl}/api/simulate/burst`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target, frame_count: 8, reset_first: true }),
+        });
+        if (!res.ok) {
+          setIsRunning(false);
+          showNotice('Simulation already active.');
+        }
+      } catch {
+        setIsRunning(false);
+        showNotice('Could not reach AstroLink station.');
+      }
+    },
+    [httpUrl, showNotice]
+  );
 
-      {/* Primary Astronomical Hardware Viewport */}
-      <Viewport
-        previewUrl={previewUrl}
-        telemetry={telemetry}
-        isCrimson={isCrimson}
-        revealDeepSky={revealDeepSky}
-        clearCityGlow={clearCityGlow}
-        backendUrl={httpUrl}
-      />
+  const handleUpdateRenderSettings = useCallback(
+    async (patch) => {
+      setTelemetry((prev) => ({
+        ...prev,
+        renderSettings: { ...(prev?.renderSettings || {}), ...patch },
+      }));
 
-      {/* Floating Bottom Ergonomic Pill Dock */}
-      <Dock
-        isRunning={isRunning}
-        onStartSequence={handleStartSequence}
-        onStopSequence={handleStopSequence}
-        onResetStack={handleResetStack}
-        onOpenSettings={() => setSessionSheetOpen(true)}
-        onOpenExport={() => setExportSheetOpen(true)}
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            command: 'UPDATE_PIPELINE',
+            settings: patch,
+          })
+        );
+        return;
+      }
+
+      try {
+        const res = await fetch(`${httpUrl}/api/reprocess`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.telemetry) setTelemetry(data.telemetry);
+          if (data.preview) setPreviewUrl(data.preview);
+        }
+      } catch {
+        showNotice('Could not apply neural grading update.');
+      }
+    },
+    [httpUrl, showNotice]
+  );
+
+  const handleInspectStar = useCallback(
+    async (x, y) => {
+      setLoadingPsf(true);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            command: 'INSPECT_STAR',
+            x: Math.round(x),
+            y: Math.round(y),
+          })
+        );
+        return;
+      }
+
+      try {
+        const res = await fetch(`${httpUrl}/api/inspect/star?x=${Math.round(x)}&y=${Math.round(y)}`);
+        if (res.ok) {
+          const data = await res.json();
+          setStarPsf(data);
+        }
+      } catch {
+        setStarPsf(null);
+      } finally {
+        setLoadingPsf(false);
+      }
+    },
+    [httpUrl]
+  );
+
+  const handleClearStarPsf = useCallback(() => {
+    setStarPsf(null);
+    setLoadingPsf(false);
+  }, []);
+
+  const handleRequestReferencePreview = useCallback(async () => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ command: 'GET_REFERENCE_PREVIEW' }));
+      return;
+    }
+
+    try {
+      const res = await fetch(`${httpUrl}/api/preview/reference?t=${Date.now()}`);
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        setReferencePreviewUrl((prev) => {
+          if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+          return url;
+        });
+      }
+    } catch {
+      // Ignore fetch errors
+    }
+  }, [httpUrl]);
+
+  if (activeView === 'editorial') {
+    return (
+      <EditorialShowcase
         isCrimson={isCrimson}
         onToggleCrimson={toggleCrimson}
-        revealDeepSky={revealDeepSky}
-        onToggleRevealDeepSky={() => setRevealDeepSky(!revealDeepSky)}
-        clearCityGlow={clearCityGlow}
-        onToggleClearCityGlow={() => setClearCityGlow(!clearCityGlow)}
-      />
-
-      {/* Session Settings Sheet */}
-      <SessionSheet
-        isOpen={sessionSheetOpen}
-        onClose={() => setSessionSheetOpen(false)}
-        isCrimson={isCrimson}
-        exposureSeconds={exposureSeconds}
-        setExposureSeconds={setExposureSeconds}
-        frameCount={frameCount}
-        setFrameCount={setFrameCount}
-        delaySeconds={delaySeconds}
-        setDelaySeconds={setDelaySeconds}
-        iso={iso}
-        setIso={setIso}
-        bulbMode={bulbMode}
-        setBulbMode={setBulbMode}
-        isRunning={isRunning}
-        onStartSequence={handleStartSequence}
-        onStopSequence={handleStopSequence}
-      />
-
-      {/* 16-Bit Master TIFF Export Sheet */}
-      <ExportSheet
-        isOpen={exportSheetOpen}
-        onClose={() => setExportSheetOpen(false)}
-        isCrimson={isCrimson}
+        onOpenStudio={() => setActiveView('studio')}
+        onRunSimulation={handleRunSimulation}
+        isConnected={isConnected}
         telemetry={telemetry}
-        gpsCoords={gpsCoords}
-        backendUrl={httpUrl}
-        previewUrl={previewUrl}
       />
+    );
+  }
 
-      {/* Jules Autonomous Feedback System */}
-      <FeedbackSheet
-        isCrimson={isCrimson}
-        backendUrl={httpUrl}
-      />
-
-      {/* Firebase Cloud Authentication Modal */}
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        isCrimson={isCrimson}
-      />
-
-      {/* Camera & Hardware Direct Connection Hub */}
-      <CameraModal
-        isOpen={cameraModalOpen}
-        onClose={() => setCameraModalOpen(false)}
-        isCrimson={isCrimson}
-        backendUrl={httpUrl}
-      />
-    </div>
+  return (
+    <ObservatoryStudio
+      isCrimson={isCrimson}
+      onToggleCrimson={toggleCrimson}
+      onBackEditorial={() => setActiveView('editorial')}
+      onRunSimulation={handleRunSimulation}
+      telemetry={telemetry}
+      isConnected={isConnected}
+      previewUrl={previewUrl}
+      gpsCoords={gpsCoords}
+      backendUrl={httpUrl}
+      isRunning={isRunning}
+      exposureSeconds={exposureSeconds}
+      setExposureSeconds={setExposureSeconds}
+      frameCount={frameCount}
+      setFrameCount={setFrameCount}
+      delaySeconds={delaySeconds}
+      setDelaySeconds={setDelaySeconds}
+      iso={iso}
+      setIso={setIso}
+      bulbMode={bulbMode}
+      setBulbMode={setBulbMode}
+      onStartSequence={handleStartSequence}
+      onStopSequence={handleStopSequence}
+      onResetStack={handleResetStack}
+      onUpdateRenderSettings={handleUpdateRenderSettings}
+      studioNotice={studioNotice}
+      starPsf={starPsf}
+      loadingPsf={loadingPsf}
+      onInspectStar={handleInspectStar}
+      onClearStarPsf={handleClearStarPsf}
+      referencePreviewUrl={referencePreviewUrl}
+      onRequestReferencePreview={handleRequestReferencePreview}
+    />
   );
 }

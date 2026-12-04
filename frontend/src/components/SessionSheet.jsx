@@ -1,18 +1,17 @@
 import React from 'react';
-import { 
-  X, 
-  Camera, 
-  Timer, 
-  Layers, 
-  ShieldCheck, 
-  Play, 
+import {
+  X,
+  Camera,
+  Timer,
+  Layers,
+  ShieldCheck,
+  Play,
   Square,
   Zap,
-  BatteryCharging,
   CheckCircle2,
   Target,
   Sparkles,
-  Flame
+  Flame,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
@@ -32,30 +31,26 @@ export default function SessionSheet({
   setBulbMode,
   isRunning,
   onStartSequence,
-  onStopSequence
+  onStopSequence,
 }) {
   if (!isOpen) return null;
 
   const PRESETS = [5, 10, 15, 20, 30, 60, 120];
   const ISO_OPTIONS = ['Auto', '400', '800', '1600', '3200', '6400', '12800'];
 
-  // Session Goal Presets
   const applyGoalPreset = (goal) => {
     soundEngine.playClick();
     if (goal === 'quick') {
-      // 15 minutes of integration (e.g. 45 x 20s)
       setExposureSeconds(20);
       setBulbMode(false);
       setFrameCount(45);
       setDelaySeconds(2.0);
     } else if (goal === 'deep') {
-      // 1 hour of integration (e.g. 120 x 30s)
       setExposureSeconds(30);
       setBulbMode(false);
       setFrameCount(120);
       setDelaySeconds(2.0);
     } else if (goal === 'all_night') {
-      // All-night run (e.g. 300 x 60s)
       setExposureSeconds(60);
       setBulbMode(false);
       setFrameCount(300);
@@ -64,125 +59,88 @@ export default function SessionSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center pointer-events-auto">
-      {/* Backdrop */}
-      <div 
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-auto">
+      <div
         onClick={onClose}
-        className="absolute inset-0 bg-black/75 backdrop-blur-md transition-opacity duration-300 animate-fade-in"
+        className="absolute inset-0 bg-black/80 backdrop-blur-md transition-opacity"
       />
 
-      {/* Apple Modal Sheet */}
-      <div 
-        className={`relative z-10 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-[32px] sm:rounded-3xl border border-b-0 sm:border-b shadow-2xl p-6 sm:p-7 flex flex-col gap-5 animate-scale-in transition-all duration-300 ${
-          isCrimson 
-            ? 'bg-black/95 border-red-900/50 text-red-500 shadow-red-950/30' 
-            : 'bg-slate-950/95 border-white/10 text-slate-200 shadow-black/80'
+      <div
+        className={`relative z-10 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
+          isCrimson
+            ? 'bg-black/95 border-red-900/50 text-red-400'
+            : 'instrument-panel text-[#F4F3EF]'
         }`}
       >
-        {/* Drag handle */}
-        <div className="w-12 h-1.5 rounded-full mx-auto opacity-30 bg-current -mt-2 mb-1" />
+        <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
 
-        {/* Sheet Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-2xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/10 text-slate-100'}`}>
+            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
               <Camera className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold tracking-tight">Capture Configurator</h2>
-              <p className="text-[11px] opacity-60">USB Tethering & Hardware Intervalometer</p>
+              <h2 className="text-sm font-semibold tracking-tight">Capture Configurator</h2>
+              <p className="font-instrument text-[10px] opacity-55">USB PTP Intervalometer & Hot-Folder Trigger</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100 transition-colors"
+            className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Camera Health Status Badge */}
-        <div className={`p-3 rounded-2xl border flex items-center justify-between text-xs ${
-          isCrimson 
-            ? 'bg-red-950/30 border-red-900/40 text-red-300' 
-            : 'bg-white/[0.03] border-white/10 text-slate-300'
-        }`}>
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className={`w-4 h-4 ${isCrimson ? 'text-red-400' : 'text-emerald-400'}`} />
+        <div className="p-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className={`w-4 h-4 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
             <div>
-              <span className="font-semibold">DSLR / Mirrorless USB Ready</span>
-              <span className="opacity-60 block text-[10px]">Direct RAM Ingestion Buffer</span>
+              <span className="font-medium">Direct RAM Tethering Engine Armed</span>
+              <span className="opacity-55 block font-instrument text-[10px]">
+                libgphoto2 PTP + Hot-Folder Fallback
+              </span>
             </div>
           </div>
-          <div className="flex items-center gap-2 font-mono text-[11px]">
-            <BatteryCharging className="w-4 h-4 text-emerald-400" />
-            <span className="font-semibold">96%</span>
-          </div>
+          <span className="label-micro opacity-60">OFFLINE</span>
         </div>
 
-        {/* Session Goal Presets */}
         <div className="flex flex-col gap-2">
-          <label className="text-[11px] uppercase tracking-wider font-mono opacity-70 flex items-center gap-1.5">
-            <Target className="w-3.5 h-3.5" /> Session Goal
+          <label className="label-micro opacity-60 flex items-center gap-1.5">
+            <Target className="w-3.5 h-3.5" /> Session Presets
           </label>
           <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => applyGoalPreset('quick')}
-              className={`p-2.5 rounded-2xl border text-left flex flex-col gap-0.5 transition-all active:scale-95 ${
-                isCrimson 
-                  ? 'bg-red-950/20 border-red-900/40 hover:bg-red-950/40' 
-                  : 'bg-white/5 border-white/10 hover:bg-white/10'
-              }`}
-            >
-              <span className="font-semibold text-xs flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-amber-400" /> Quick Stack
-              </span>
-              <span className="text-[10px] opacity-60">15 mins • 45 frames</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => applyGoalPreset('deep')}
-              className={`p-2.5 rounded-2xl border text-left flex flex-col gap-0.5 transition-all active:scale-95 ${
-                isCrimson 
-                  ? 'bg-red-950/20 border-red-900/40 hover:bg-red-950/40' 
-                  : 'bg-white/5 border-white/10 hover:bg-white/10'
-              }`}
-            >
-              <span className="font-semibold text-xs flex items-center gap-1">
-                <Target className="w-3 h-3 text-sky-400" /> Deep Target
-              </span>
-              <span className="text-[10px] opacity-60">1 hour • 120 frames</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => applyGoalPreset('all_night')}
-              className={`p-2.5 rounded-2xl border text-left flex flex-col gap-0.5 transition-all active:scale-95 ${
-                isCrimson 
-                  ? 'bg-red-950/20 border-red-900/40 hover:bg-red-950/40' 
-                  : 'bg-white/5 border-white/10 hover:bg-white/10'
-              }`}
-            >
-              <span className="font-semibold text-xs flex items-center gap-1">
-                <Flame className="w-3 h-3 text-purple-400" /> All Night
-              </span>
-              <span className="text-[10px] opacity-60">Full Run • 300 frames</span>
-            </button>
+            {[
+              { id: 'quick', label: 'Quick Stack', sub: '15m · 45 subs', icon: Sparkles },
+              { id: 'deep', label: 'Deep Target', sub: '1h · 120 subs', icon: Target },
+              { id: 'all_night', label: 'All Night', sub: '5h · 300 subs', icon: Flame },
+            ].map((p) => {
+              const Icon = p.icon;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyGoalPreset(p.id)}
+                  className="p-2.5 rounded-xl border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-left flex flex-col gap-0.5 transition-all active:scale-95"
+                >
+                  <span className="font-medium text-xs flex items-center gap-1.5">
+                    <Icon className={`w-3 h-3 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+                    {p.label}
+                  </span>
+                  <span className="font-instrument text-[10px] opacity-55">{p.sub}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Shutter Speed / Exposure Length Selector */}
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="opacity-70 flex items-center gap-1.5 uppercase tracking-wider">
+          <div className="flex items-center justify-between font-instrument text-xs">
+            <span className="label-micro opacity-60 flex items-center gap-1.5">
               <Timer className="w-3.5 h-3.5" /> Exposure Length
             </span>
-            <span className="font-semibold text-sm">
-              {bulbMode ? 'Bulb Mode' : `${exposureSeconds}s`}
-            </span>
+            <span className="font-semibold">{bulbMode ? 'BULB' : `${exposureSeconds}s`}</span>
           </div>
 
           <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
@@ -195,14 +153,12 @@ export default function SessionSheet({
                   setBulbMode(false);
                   soundEngine.playClick();
                 }}
-                className={`h-11 rounded-2xl text-xs font-mono font-medium transition-all active:scale-95 border ${
+                className={`h-10 rounded-xl font-instrument text-xs border transition-all active:scale-95 ${
                   !bulbMode && exposureSeconds === sec
-                    ? (isCrimson 
-                        ? 'bg-red-600 text-black border-red-500 font-bold' 
-                        : 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold')
-                    : (isCrimson 
-                        ? 'bg-red-950/20 border-red-900/30 text-red-400 hover:bg-red-950/40' 
-                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10')
+                    ? isCrimson
+                      ? 'bg-red-600 text-black border-red-500 font-semibold'
+                      : 'bg-[#E5A93C] text-black border-[#E5A93C] font-semibold'
+                    : 'bg-white/[0.02] border-white/[0.08] opacity-75 hover:opacity-100'
                 }`}
               >
                 {sec}s
@@ -214,14 +170,12 @@ export default function SessionSheet({
                 setBulbMode(true);
                 soundEngine.playClick();
               }}
-              className={`h-11 rounded-2xl text-xs font-mono font-medium transition-all active:scale-95 border ${
+              className={`h-10 rounded-xl font-instrument text-xs border transition-all active:scale-95 ${
                 bulbMode
-                  ? (isCrimson 
-                      ? 'bg-red-600 text-black border-red-500 font-bold' 
-                      : 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold')
-                  : (isCrimson 
-                      ? 'bg-red-950/20 border-red-900/30 text-red-400 hover:bg-red-950/40' 
-                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10')
+                  ? isCrimson
+                    ? 'bg-red-600 text-black border-red-500 font-semibold'
+                    : 'bg-[#E5A93C] text-black border-[#E5A93C] font-semibold'
+                  : 'bg-white/[0.02] border-white/[0.08] opacity-75 hover:opacity-100'
               }`}
             >
               BULB
@@ -229,13 +183,12 @@ export default function SessionSheet({
           </div>
         </div>
 
-        {/* ISO Gain Selector */}
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="opacity-70 flex items-center gap-1.5 uppercase tracking-wider">
+          <div className="flex items-center justify-between font-instrument text-xs">
+            <span className="label-micro opacity-60 flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5" /> Sensor ISO Gain
             </span>
-            <span className="font-semibold text-sm">ISO {iso}</span>
+            <span className="font-semibold">ISO {iso}</span>
           </div>
           <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
             {ISO_OPTIONS.map((opt) => (
@@ -246,14 +199,12 @@ export default function SessionSheet({
                   setIso(opt);
                   soundEngine.playClick();
                 }}
-                className={`h-10 rounded-2xl text-xs font-mono font-medium transition-all active:scale-95 border ${
+                className={`h-9 rounded-xl font-instrument text-xs border transition-all active:scale-95 ${
                   iso === opt
-                    ? (isCrimson 
-                        ? 'bg-red-600 text-black border-red-500 font-bold' 
-                        : 'bg-amber-500 text-slate-950 border-amber-400 font-bold')
-                    : (isCrimson 
-                        ? 'bg-red-950/20 border-red-900/30 text-red-400 hover:bg-red-950/40' 
-                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10')
+                    ? isCrimson
+                      ? 'bg-red-600 text-black border-red-500 font-semibold'
+                      : 'bg-[#F4F3EF] text-black border-white font-semibold'
+                    : 'bg-white/[0.02] border-white/[0.08] opacity-75 hover:opacity-100'
                 }`}
               >
                 {opt}
@@ -262,13 +213,12 @@ export default function SessionSheet({
           </div>
         </div>
 
-        {/* Total Frame Count */}
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="opacity-70 flex items-center gap-1.5 uppercase tracking-wider">
-              <Layers className="w-3.5 h-3.5" /> Total Stack Frames
+          <div className="flex items-center justify-between font-instrument text-xs">
+            <span className="label-micro opacity-60 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5" /> Total Sub-Exposures
             </span>
-            <span className="font-semibold text-sm">{frameCount} frames</span>
+            <span className="font-semibold">{frameCount} frames</span>
           </div>
           <input
             type="range"
@@ -276,24 +226,16 @@ export default function SessionSheet({
             max="300"
             value={frameCount}
             onChange={(e) => setFrameCount(Number(e.target.value))}
-            className={`w-full h-2 rounded-lg appearance-none cursor-pointer ${
-              isCrimson ? 'accent-red-600 bg-red-950/40' : 'accent-emerald-500 bg-slate-800'
-            }`}
+            className="precision-slider"
           />
-          <div className="flex justify-between text-[10px] opacity-40 font-mono">
-            <span>1 frame</span>
-            <span>150 frames (Deep Sky)</span>
-            <span>300 frames</span>
-          </div>
         </div>
 
-        {/* Settle Delay (Mandatory Sensor Cooldown) */}
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="opacity-70 flex items-center gap-1.5 uppercase tracking-wider">
+          <div className="flex items-center justify-between font-instrument text-xs">
+            <span className="label-micro opacity-60 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5" /> Sensor Cooldown Settle
             </span>
-            <span className="font-semibold text-sm">{delaySeconds.toFixed(1)}s</span>
+            <span className="font-semibold">{delaySeconds.toFixed(1)}s</span>
           </div>
           <input
             type="range"
@@ -302,18 +244,10 @@ export default function SessionSheet({
             step="0.5"
             value={delaySeconds}
             onChange={(e) => setDelaySeconds(Number(e.target.value))}
-            className={`w-full h-2 rounded-lg appearance-none cursor-pointer ${
-              isCrimson ? 'accent-red-600 bg-red-950/40' : 'accent-emerald-500 bg-slate-800'
-            }`}
+            className="precision-slider"
           />
-          <div className="flex justify-between text-[10px] opacity-50 font-mono">
-            <span>2.0s (min cooldown)</span>
-            <span>Thermal sensor dissipation delay</span>
-            <span>15.0s</span>
-          </div>
         </div>
 
-        {/* Primary Action Button */}
         <div className="pt-2">
           {isRunning ? (
             <button
@@ -323,13 +257,9 @@ export default function SessionSheet({
                 onStopSequence();
                 onClose();
               }}
-              className={`w-full h-14 rounded-2xl flex items-center justify-center gap-2 font-semibold text-sm tracking-wider uppercase transition-all active:scale-98 shadow-xl ${
-                isCrimson 
-                  ? 'bg-red-600 text-black hover:bg-red-500' 
-                  : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-              }`}
+              className="w-full h-12 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase bg-[#D93829] text-white hover:bg-[#e84838] active:scale-98"
             >
-              <Square className="w-4 h-4 fill-current" />
+              <Square className="w-3.5 h-3.5 fill-current" />
               <span>Abort Active Run</span>
             </button>
           ) : (
@@ -340,13 +270,13 @@ export default function SessionSheet({
                 onStartSequence();
                 onClose();
               }}
-              className={`w-full h-14 rounded-2xl flex items-center justify-center gap-2 font-semibold text-sm tracking-wider uppercase transition-all active:scale-98 shadow-xl ${
-                isCrimson 
-                  ? 'bg-red-600 text-black hover:bg-red-500 shadow-red-600/30' 
-                  : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-emerald-500/20'
+              className={`w-full h-12 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase active:scale-98 ${
+                isCrimson
+                  ? 'bg-red-600 text-black hover:bg-red-500'
+                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
               }`}
             >
-              <Play className="w-4 h-4 fill-current" />
+              <Play className="w-3.5 h-3.5 fill-current" />
               <span>Deploy Sequence ({frameCount} × {exposureSeconds}s)</span>
             </button>
           )}

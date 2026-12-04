@@ -73,13 +73,9 @@ def _process_single_channel_gradient(
 
     coeffs, _, _, _ = np.linalg.lstsq(a_valid, z_valid, rcond=None)
 
-    # Evaluate fitted background model across full image resolution
-    y_full, x_full = np.mgrid[0:h, 0:w]
-    x_full_norm = (2.0 * x_full / max(1, w - 1)) - 1.0
-    y_full_norm = (2.0 * y_full / max(1, h - 1)) - 1.0
-
-    full_features = _build_bivariate_poly_features(x_full_norm, y_full_norm, order=order)
-    background_model = (full_features @ coeffs).reshape(h, w)
+    # Evaluate smooth fitted background surface on downsampled grid and bicubically upsample
+    bg_down = (features @ coeffs).reshape(down_h, down_w).astype(np.float32)
+    background_model = cv2.resize(bg_down, (w, h), interpolation=cv2.INTER_CUBIC)
 
     # Pedestal level: preserve the median background level so shadows are not clipped
     pedestal = float(np.median(background_model))
