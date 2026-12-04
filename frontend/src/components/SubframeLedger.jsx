@@ -52,7 +52,7 @@ export default function SubframeLedger({
               Ledger Empty
             </span>
             <p className="text-xs">
-              Ingest FITS/RAW files or run a deep-sky simulation to track per-frame quality weights,
+              Drop FITS/RAW files, shoot with your Phone Camera, or pick a live folder to track per-frame quality weights,
               drift vectors, and outlier clipping.
             </p>
           </div>

@@ -1,5 +1,5 @@
 # ==============================================================================
-# Stage 1: Build Frontend (Vite + React 18 + Tailwind CSS)
+# Stage 1: Build Frontend (Vite + React + Tailwind CSS)
 # ==============================================================================
 FROM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
@@ -17,7 +17,6 @@ FROM python:3.13-slim-bookworm
 
 WORKDIR /app
 
-# Set non-interactive debian frontend & UTF-8 encoding
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -25,10 +24,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # Install required system shared libraries for OpenCV, LibRaw, and camera tethering
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgl1-mesa-glx \
+    libgl1 \
     libglib2.0-0 \
     libgomp1 \
     libgphoto2-6 \
+    gphoto2 \
     libraw20 \
     curl \
     && rm -rf /var/lib/apt/lists/*
@@ -37,19 +37,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy backend source code
+# Copy backend source code and bridge agent
 COPY backend/ ./backend/
-COPY desktop_launcher.py ./
+COPY desktop_launcher.py astrolink_camera_agent.py ./
 
 # Copy pre-built React frontend assets from Stage 1 into frontend/dist
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
-# Expose server port (8080 default for AstroLink)
 EXPOSE 8080
 
-# Health check endpoint
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8080/api/status || exit 1
+    CMD sh -c 'curl -f http://localhost:${PORT:-8080}/api/health || exit 1'
 
-# Launch Uvicorn server binding to 0.0.0.0 for external network & hotspot access
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+# Launch Uvicorn server binding dynamically to PORT for Render/Fly/Railway/Cloud Run
+CMD ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

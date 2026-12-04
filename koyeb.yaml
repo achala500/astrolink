@@ -1,15 +1,12 @@
 # Koyeb deployment configuration for AstroLink
-# Deploy: koyeb app create astrolink --docker "ghcr.io/achala500/astrolink:latest"
-# Or connect GitHub repo directly via Koyeb dashboard
-
 name: astrolink
 type: web
 docker:
   dockerfile: Dockerfile
 regions:
-  - was  # Washington, D.C.
+  - was
 instance_types:
-  - free  # Koyeb free tier: 512MB RAM, shared vCPU
+  - free
 ports:
   - port: 8080
     protocol: http
@@ -22,7 +19,7 @@ scaling:
 health_checks:
   - type: http
     port: 8080
-    path: /api/status
+    path: /api/health
     interval: 30
     timeout: 5
     retries: 3

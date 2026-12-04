@@ -116,7 +116,16 @@ fi
         gphoto_bin = shutil.which("gphoto2")
         ipc_file = self.watch_dir / ".gphoto_events.txt"
 
+        has_physical_camera = False
         if not self.simulate and gphoto_bin:
+            try:
+                from backend.app.hardware.detector import camera_detector
+
+                has_physical_camera = len(camera_detector._scan_gphoto2()) > 0
+            except Exception as exc:
+                logger.debug("Physical gphoto2 auto-detect check failed: %s", exc)
+
+        if not self.simulate and gphoto_bin and has_physical_camera:
             self._hook_script_path = self._create_hook_script()
             cmd = [
                 gphoto_bin,
@@ -138,8 +147,9 @@ fi
                 self._process = None
         else:
             if not self.simulate:
-                logger.warning(
-                    "gphoto2 CLI not found on PATH. Falling back to folder-watcher / simulation mode."
+                logger.info(
+                    "No USB camera currently attached; tether daemon monitoring watch directory %s.",
+                    self.watch_dir,
                 )
 
         seen_files: set[Path] = set()

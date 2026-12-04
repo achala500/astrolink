@@ -24,8 +24,10 @@ export default function ExportSheet({
   gpsCoords,
   backendUrl,
   previewUrl,
+  isStandalone,
+  onExportLocal,
 }) {
-  const [activeJob, setActiveJob] = useState(null); // 'tiff' | 'tiff_proc' | 'fits' | 'png' | 'share'
+  const [activeJob, setActiveJob] = useState(null);
   const [completedJob, setCompletedJob] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
 
@@ -45,27 +47,36 @@ export default function ExportSheet({
     return `${mins}m ${secs}s`;
   };
 
-  const triggerDownload = async (jobKey, url, filename) => {
+  const downloadBlob = (blob, filename) => {
+    const objUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(objUrl);
+    document.body.removeChild(a);
+  };
+
+  const triggerDownload = async (jobKey, format, processed, filename) => {
     try {
       setErrorMsg(null);
       setActiveJob(jobKey);
       soundEngine.playClick();
 
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`Export failed (${response.status})`);
+      let blob;
+      if (isStandalone && onExportLocal) {
+        blob = await onExportLocal(format, processed);
+      } else {
+        const url = `${backendUrl || ''}/api/export?format=${format}&processed=${processed ? 'true' : 'false'}`;
+        const response = await fetch(url);
+        if (!response.ok) {
+          throw new Error(`Export failed (${response.status})`);
+        }
+        blob = await response.blob();
       }
 
-      const blob = await response.blob();
-      const objUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(objUrl);
-      document.body.removeChild(a);
-
+      downloadBlob(blob, filename);
       setCompletedJob(jobKey);
       soundEngine.playFrameCaptured();
       setTimeout(() => setCompletedJob(null), 2800);
@@ -91,14 +102,7 @@ export default function ExportSheet({
           files: [file],
         });
       } else {
-        const objUrl = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = objUrl;
-        a.download = `AstroLink_Preview_${Date.now()}.webp`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(objUrl);
-        document.body.removeChild(a);
+        downloadBlob(blob, `AstroLink_Preview_${Date.now()}.webp`);
       }
       setCompletedJob('share');
       setTimeout(() => setCompletedJob(null), 2500);
@@ -126,9 +130,9 @@ export default function ExportSheet({
               <Download className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold tracking-tight">Scientific Master Export</h2>
+              <h2 className="text-sm font-semibold tracking-tight">Scientific & Photo Master Export</h2>
               <p className="font-instrument text-[10px] opacity-55">
-                32-Bit FITS · 16-Bit Linear & Neural TIFF · Stretched PNG/WebP
+                {isStandalone ? 'On-Device 16-Bit TIFF · Graded PNG & JPEG' : '32-Bit FITS · 16-Bit TIFF · Graded PNG & JPEG'}
               </p>
             </div>
           </div>
@@ -177,7 +181,7 @@ export default function ExportSheet({
             <span>Observing Site Coordinates</span>
           </div>
           <span className="font-instrument text-[11px]">
-            {gpsCoords ? `${gpsCoords.lat.toFixed(4)}°, ${gpsCoords.lon.toFixed(4)}°` : 'Offline Local'}
+            {gpsCoords ? `${gpsCoords.lat.toFixed(4)}°, ${gpsCoords.lon.toFixed(4)}°` : 'Set in Sky Map'}
           </span>
         </div>
 
@@ -193,13 +197,7 @@ export default function ExportSheet({
             id="export-tiff-linear"
             type="button"
             disabled={!!activeJob || stackCount === 0}
-            onClick={() =>
-              triggerDownload(
-                'tiff',
-                `${backendUrl || ''}/api/export?format=tiff`,
-                `AstroLink_Master_Linear16_${Date.now()}.tiff`
-              )
-            }
+            onClick={() => triggerDownload('tiff', 'tiff', false, `AstroLink_Master_Linear16_${Date.now()}.tiff`)}
             className={`w-full h-12 rounded-full flex items-center justify-between px-5 font-semibold text-xs tracking-wider uppercase transition-all active:scale-98 disabled:opacity-40 ${
               completedJob === 'tiff'
                 ? 'bg-[#38B2AC] text-black'
@@ -215,60 +213,43 @@ export default function ExportSheet({
             <span className="font-instrument text-[10px] opacity-70">.tiff</span>
           </button>
 
-          {/* 32-Bit FITS & Processed Neural TIFF */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              id="export-fits-32"
-              type="button"
-              disabled={!!activeJob || stackCount === 0}
-              onClick={() =>
-                triggerDownload(
-                  'fits',
-                  `${backendUrl || ''}/api/export?format=fits&processed=true`,
-                  `AstroLink_Master_32bit_${Date.now()}.fits`
-                )
-              }
-              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
-            >
-              {activeJob === 'fits' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCode2 className="w-4 h-4" />}
-              <span>{completedJob === 'fits' ? '32-Bit FITS Saved' : '32-Bit Scientific FITS'}</span>
-            </button>
-
-            <button
-              id="export-tiff-neural"
-              type="button"
-              disabled={!!activeJob || stackCount === 0}
-              onClick={() =>
-                triggerDownload(
-                  'tiff_proc',
-                  `${backendUrl || ''}/api/export?format=tiff&processed=true`,
-                  `AstroLink_Neural_16bit_${Date.now()}.tiff`
-                )
-              }
-              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
-            >
-              {activeJob === 'tiff_proc' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
-              <span>{completedJob === 'tiff_proc' ? 'Neural TIFF Saved' : 'Neural-Graded 16-Bit TIFF'}</span>
-            </button>
-          </div>
-
-          {/* Display PNG & Share WebP */}
+          {/* Graded PNG & JPEG */}
           <div className="grid grid-cols-2 gap-2">
             <button
               id="export-png-display"
               type="button"
               disabled={!!activeJob || stackCount === 0}
-              onClick={() =>
-                triggerDownload(
-                  'png',
-                  `${backendUrl || ''}/api/export?format=png&processed=true`,
-                  `AstroLink_Display_${Date.now()}.png`
-                )
-              }
-              className="h-11 px-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+              onClick={() => triggerDownload('png', 'png', true, `AstroLink_Edited_${Date.now()}.png`)}
+              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
             >
               {activeJob === 'png' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
-              <span>Save Display PNG</span>
+              <span>{completedJob === 'png' ? 'Saved PNG' : 'Edited PNG'}</span>
+            </button>
+
+            <button
+              id="export-jpeg-display"
+              type="button"
+              disabled={!!activeJob || stackCount === 0}
+              onClick={() => triggerDownload('jpeg', 'jpeg', true, `AstroLink_Edited_${Date.now()}.jpg`)}
+              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+            >
+              {activeJob === 'jpeg' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+              <span>{completedJob === 'jpeg' ? 'Saved JPEG' : 'Edited JPEG'}</span>
+            </button>
+          </div>
+
+          {/* 32-Bit Scientific FITS & Share */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              id="export-fits-32"
+              type="button"
+              disabled={!!activeJob || stackCount === 0 || isStandalone}
+              onClick={() => triggerDownload('fits', 'fits', true, `AstroLink_Master_32bit_${Date.now()}.fits`)}
+              className="h-11 px-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+              title={isStandalone ? '32-bit FITS export requires connecting a cloud/local Python backend' : 'Export 32-bit FITS with WCS/Target headers'}
+            >
+              {activeJob === 'fits' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCode2 className="w-4 h-4" />}
+              <span>{isStandalone ? '32-Bit FITS (Server)' : completedJob === 'fits' ? 'FITS Saved' : '32-Bit FITS'}</span>
             </button>
 
             <button

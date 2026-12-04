@@ -8,10 +8,11 @@ Features:
    - Photometric quality-weighted West-Welford streaming stacker with footprint & satellite masking.
    - Multi-scale ONNX Runtime Starlet Wavelet Neural Engine (`AstroNet-Wavelet`).
    - SNR-damped Richardson-Lucy empirical PSF deconvolution, SCNR, and atmospheric dispersion align.
-   - Real-time non-destructive reprocessing (`POST /api/reprocess`), star PSF inspector (`GET /api/inspect/star`),
-     reference single-sub preview (`GET /api/preview/reference`), and synthetic deep-sky simulator (`POST /api/simulate/burst`).
-3. Multi-Format Master Export (`GET /api/export` supporting 16-bit TIFF, 32-bit FITS, and processed PNG).
-4. Zero-Config mDNS & Hardware Tethering Daemon integration.
+   - Real-time non-destructive reprocessing (`POST /api/reprocess`, `POST /api/auto-enhance`),
+     calibration bank (`POST /api/calibration/upload`), star PSF inspector (`GET /api/inspect/star`),
+     QR pairing (`POST /api/pair/create`), and ASCOM Alpaca / INDI probing (`POST /api/hardware/probe-network`).
+3. Multi-Format Master Export (`GET /api/export` supporting 16-bit TIFF, 32-bit FITS, PNG, and JPEG).
+4. Zero-Config mDNS, Phone Camera & Hardware Tethering Daemon integration.
 """
 
 from __future__ import annotations
@@ -22,14 +23,17 @@ import io
 import json
 import logging
 import math
+import os
+import secrets
 import shutil
 import socket
 import sys
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -44,6 +48,12 @@ if str(PROJECT_ROOT) not in sys.path:
 from backend.app.feedback import feedback_manager
 from backend.app.hardware.detector import camera_detector
 from backend.app.hardware.intervalometer import CameraIntervalometer
+from backend.app.hardware.network_devices import (
+    get_alpaca_mount_status,
+    probe_alpaca_server,
+    probe_indi_server,
+    slew_alpaca_mount,
+)
 from backend.app.hardware.tether import CapturedFrame, GPhotoTetherDaemon
 from backend.app.licensing import license_manager
 from backend.app.pipeline.alignment import (
@@ -52,6 +62,14 @@ from backend.app.pipeline.alignment import (
     align_frame,
     build_reference_anchor,
     count_stars,
+)
+from backend.app.pipeline.calibration import CalibrationBank
+from backend.app.pipeline.editor import (
+    apply_ghs_stretch,
+    apply_photographic_grading,
+    apply_star_reduction,
+    apply_wavelet_clarity,
+    compute_auto_enhance_recipe,
 )
 from backend.app.pipeline.gates import (
     RollingFWHMTracker,
@@ -84,12 +102,122 @@ DEFAULT_RENDER_SETTINGS: Dict[str, Any] = {
     "deconvolveStars": False,
     "deconvIterations": 4,
     "scnrGreen": True,
+    "scnrAmount": 0.65,
     "chromaticAlign": False,
     "revealDeepSky": True,
-    "stretchMode": "asinh",  # "asinh" | "mtf" | "linear"
+    "stretchMode": "asinh",  # "asinh" | "mtf" | "ghs" | "linear"
     "targetBg": 0.22,
     "asinhBeta": 65.0,
+    "ghsD": 3.5,
+    "ghsB": 1.5,
+    "ghsSp": 0.12,
+    "ghsHp": 0.92,
+    "exposure": 0.0,
+    "contrast": 0.0,
+    "highlights": 0.0,
+    "shadows": 0.0,
+    "blackPoint": 0.0,
+    "temperature": 0.0,
+    "tint": 0.0,
+    "vibrance": 0.12,
+    "saturation": 0.0,
+    "starReduction": 0.0,
+    "waveletSharpen": 0.0,
+    "localClarity": 0.0,
+    "palette": "natural",  # "natural" | "hoo" | "sho" | "foraxx"
+    "gainR": 1.0,
+    "gainG": 1.0,
+    "gainB": 1.0,
+    "toneCurve": [[0.0, 0.0], [1.0, 1.0]],
+    "toneCurveR": [[0.0, 0.0], [1.0, 1.0]],
+    "toneCurveG": [[0.0, 0.0], [1.0, 1.0]],
+    "toneCurveB": [[0.0, 0.0], [1.0, 1.0]],
+    "rotateQuarter": 0,
+    "straightenDeg": 0.0,
+    "flipH": False,
+    "flipV": False,
+    "cropRect": [0.0, 0.0, 1.0, 1.0],
 }
+
+_PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+class PairingManager:
+    """Manages short cryptographic pairing codes for remote phones & camera agents."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self.sessions: Dict[str, Dict[str, Any]] = {}
+
+    def _prune_expired(self) -> None:
+        now = time.time()
+        expired = [k for k, v in self.sessions.items() if now - v.get("createdAt", 0) > 14400]
+        for k in expired:
+            self.sessions.pop(k, None)
+
+    def create_code(self, target_name: Optional[str] = None) -> Dict[str, Any]:
+        with self._lock:
+            self._prune_expired()
+            code = "".join(secrets.choice(_PAIR_ALPHABET) for _ in range(6))
+            self.sessions[code] = {
+                "code": code,
+                "createdAt": time.time(),
+                "targetName": target_name or "",
+                "devices": [],
+            }
+            return dict(self.sessions[code])
+
+    def join_code(self, code: str, device_name: str, device_kind: str = "phone") -> Dict[str, Any]:
+        clean = str(code or "").strip().upper()
+        with self._lock:
+            self._prune_expired()
+            if clean not in self.sessions:
+                raise ValueError("Pairing code not found or expired.")
+            entry = self.sessions[clean]
+            dev_name = str(device_name or "Remote Camera").strip()[:64]
+            existing = next((d for d in entry["devices"] if d["name"] == dev_name), None)
+            now = time.time()
+            if existing:
+                existing["lastSeen"] = now
+                existing["kind"] = device_kind
+            else:
+                entry["devices"].append({
+                    "name": dev_name,
+                    "kind": str(device_kind or "phone")[:24],
+                    "connectedAt": now,
+                    "lastSeen": now,
+                })
+            return dict(entry)
+
+    def record_upload(self, code: Optional[str], device_name: str) -> None:
+        if not code:
+            return
+        clean = str(code).strip().upper()
+        with self._lock:
+            if clean in self.sessions:
+                dev = next((d for d in self.sessions[clean]["devices"] if d["name"] == device_name), None)
+                if dev:
+                    dev["lastSeen"] = time.time()
+                    dev["framesSent"] = int(dev.get("framesSent", 0)) + 1
+
+    def get_status(self, code: Optional[str] = None) -> Dict[str, Any]:
+        with self._lock:
+            self._prune_expired()
+            if code:
+                clean = str(code).strip().upper()
+                return dict(self.sessions.get(clean) or {"code": clean, "devices": [], "valid": False})
+            latest = list(self.sessions.values())[-1] if self.sessions else None
+            all_devices: List[Dict[str, Any]] = []
+            for s in self.sessions.values():
+                for d in s["devices"]:
+                    all_devices.append({**d, "code": s["code"]})
+            return {
+                "activeCode": latest["code"] if latest else None,
+                "devices": all_devices,
+            }
+
+
+pairing_manager = PairingManager()
 
 
 # =====================================================================
@@ -196,6 +324,7 @@ class AstrophotographySession:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self.stacker = WelfordStacker(sigma_clip=2.5, min_samples_for_clip=3)
+        self.calibration = CalibrationBank()
         self.fwhm_tracker = RollingFWHMTracker(maxlen=5, blur_threshold_ratio=0.25)
         self.ref_frame: Optional[np.ndarray] = None
         self.ref_anchor: Optional[ReferenceAnchor] = None
@@ -217,11 +346,22 @@ class AstrophotographySession:
         self.last_processed_linear: Optional[np.ndarray] = None
         self.last_frame_name: Optional[str] = None
 
+        self.session_metadata: Dict[str, Any] = {
+            "objectName": "",
+            "raHours": None,
+            "decDeg": None,
+            "focalLengthMm": 200.0,
+            "sensorName": "",
+            "siteLat": None,
+            "siteLon": None,
+        }
+        self.active_mount: Optional[Dict[str, Any]] = None
+
         self.render_settings: Dict[str, Any] = dict(DEFAULT_RENDER_SETTINGS)
         self.subframe_ledger: List[Dict[str, Any]] = []
 
     def reset(self) -> None:
-        """Resets the live stacker and telemetry while preserving user render settings."""
+        """Resets the live stacker and telemetry while preserving user render settings and calibration bank."""
         with self._lock:
             self.stacker.reset()
             self.fwhm_tracker = RollingFWHMTracker(maxlen=5, blur_threshold_ratio=0.25)
@@ -245,10 +385,20 @@ class AstrophotographySession:
             self.last_frame_name = None
             self.subframe_ledger = []
 
+    def set_metadata(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+        """Updates session observing metadata (target, optics, site coordinates)."""
+        with self._lock:
+            for k in ("objectName", "raHours", "decDeg", "focalLengthMm", "sensorName", "siteLat", "siteLon"):
+                if k in patch:
+                    self.session_metadata[k] = patch[k]
+            return dict(self.session_metadata)
+
     def build_telemetry_dict(self) -> Dict[str, Any]:
         """Constructs complete telemetry payload for API and WebSocket."""
         stack_count = self.stacker.total_frames_processed
         snr_gain = round(math.sqrt(max(1, stack_count)), 2)
+        cal_status = self.calibration.get_status()
+        total_ram = round(self.stacker.get_memory_usage_mb() + cal_status.get("ramMb", 0.0), 2)
         return {
             "stackCount": stack_count,
             "totalExp": round(self.total_exp_seconds, 1),
@@ -259,10 +409,14 @@ class AstrophotographySession:
             "computeMs": self.last_compute_ms,
             "rejectedFrames": self.rejected_frames,
             "clippedPixels": self.last_clipped_pixels,
-            "ramMb": round(self.stacker.get_memory_usage_mb(), 2),
+            "ramMb": total_ram,
             "zoneFwhm": self.last_zone_fwhm,
             "histogram": self.last_histogram,
             "renderSettings": dict(self.render_settings),
+            "calibration": cal_status,
+            "sessionMetadata": dict(self.session_metadata),
+            "mount": dict(self.active_mount) if self.active_mount else None,
+            "pairing": pairing_manager.get_status(),
             "subframes": list(self.subframe_ledger[-30:]),
             "alertMessage": self.last_alert_message,
             "intervalometerRunning": intervalometer.is_running,
@@ -270,7 +424,7 @@ class AstrophotographySession:
         }
 
     def _apply_stretch(self, linear_img: np.ndarray) -> np.ndarray:
-        """Applies user-configured display transfer curve (Arcsinh, MTF, or Linear)."""
+        """Applies user-configured display transfer curve (Arcsinh, MTF, GHS, or Linear)."""
         if not self.render_settings.get("revealDeepSky", True):
             return (np.clip(linear_img, 0.0, 1.0) * 255.0).astype(np.uint8)
 
@@ -282,6 +436,15 @@ class AstrophotographySession:
             return (np.clip(linear_img, 0.0, 1.0) * 255.0).astype(np.uint8)
         if mode == "mtf":
             return auto_stretch(linear_img, target_bg=target_bg, preserve_saturation=False)
+        if mode == "ghs":
+            return apply_ghs_stretch(
+                linear_img,
+                stretch_d=float(self.render_settings.get("ghsD", 3.5)),
+                local_b=float(self.render_settings.get("ghsB", 1.5)),
+                symmetry_sp=float(self.render_settings.get("ghsSp", 0.12)),
+                highlight_hp=float(self.render_settings.get("ghsHp", 0.92)),
+                black_point=float(self.render_settings.get("blackPoint", 0.0)),
+            )
         return auto_stretch(
             linear_img,
             target_bg=target_bg,
@@ -304,11 +467,12 @@ class AstrophotographySession:
                 grad_order = int(np.clip(cfg.get("gradientOrder", 2), 1, 4))
                 work = remove_background_gradient(work, order=grad_order)
 
-            if cfg.get("chromaticAlign", True) and stack_count >= 2 and work.ndim == 3:
+            if cfg.get("chromaticAlign", False) and stack_count >= 2 and work.ndim == 3:
                 work = align_chromatic_channels(work)
 
             if cfg.get("scnrGreen", True) and work.ndim == 3:
-                work = apply_scnr_color_balance(work, amount=0.65)
+                scnr_amt = float(np.clip(cfg.get("scnrAmount", 0.65), 0.0, 1.0))
+                work = apply_scnr_color_balance(work, amount=scnr_amt)
 
             if cfg.get("neuralDenoise", True):
                 strength = float(np.clip(cfg.get("denoiseStrength", 0.55), 0.0, 1.5))
@@ -318,12 +482,22 @@ class AstrophotographySession:
                 iters = int(np.clip(cfg.get("deconvIterations", 4), 1, 12))
                 work = deconvolve_stars_rl(work, iterations=iters)
 
+            star_red = float(cfg.get("starReduction", 0.0))
+            if star_red > 1e-3:
+                work = apply_star_reduction(work, amount=star_red)
+
+            sharpen = float(cfg.get("waveletSharpen", 0.0))
+            clarity = float(cfg.get("localClarity", 0.0))
+            if sharpen > 1e-3 or abs(clarity) > 1e-3:
+                work = apply_wavelet_clarity(work, sharpen=sharpen, clarity=clarity)
+
             self.last_processed_linear = work.astype(np.float32, copy=True)
 
             stretched = self._apply_stretch(work)
-            self.last_histogram = _compute_rgb_histogram(stretched)
+            graded = apply_photographic_grading(stretched, cfg)
+            self.last_histogram = _compute_rgb_histogram(graded)
 
-            webp_bytes, webp_b64 = _encode_webp_rgb(stretched, quality=88)
+            webp_bytes, webp_b64 = _encode_webp_rgb(graded, quality=88)
             self.last_preview_webp_bytes = webp_bytes
             self.last_preview_webp_b64 = webp_b64
             self.last_compute_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -332,6 +506,14 @@ class AstrophotographySession:
                 "preview": self.last_preview_webp_b64,
                 "telemetry": self.build_telemetry_dict(),
             }
+
+    def auto_enhance(self) -> Dict[str, Any]:
+        """Computes empirical grading recipe from real stacked pixels and re-renders."""
+        with self._lock:
+            if self.stacker.mean is None or self.stacker.total_frames_processed == 0:
+                raise ValueError("No stacked frames available to auto-enhance.")
+            recipe = compute_auto_enhance_recipe(self.stacker.get_result())
+            return self.update_render_settings(recipe)
 
     def render_reference_webp(self) -> bytes:
         """Renders single-sub reference frame (#1) with current stretch (no stacking/neural denoise)."""
@@ -370,7 +552,7 @@ class AstrophotographySession:
         filename: str = "frame.jpg",
         sub_exp_seconds: float = 30.0,
     ) -> Dict[str, Any]:
-        """Ingests sub-exposure through universal loader, gates, alignment, West-Welford stack, and neural grading."""
+        """Ingests sub-exposure through universal loader, calibration, gates, alignment, West-Welford stack, and neural grading."""
         with self._lock:
             t_start = time.perf_counter()
 
@@ -395,6 +577,9 @@ class AstrophotographySession:
                     frame /= 255.0
             else:
                 frame = load_universal_frame(image_bytes)
+
+            # Apply loaded Master Dark / Flat / Bias calibration if shapes match
+            frame = self.calibration.calibrate_light(frame)
 
             # Linear luminance grayscale for star gates, streaks, and alignment
             if frame.ndim == 3 and frame.shape[2] >= 3:
@@ -666,7 +851,7 @@ async def lifespan(app: FastAPI):
         logger.info("Hardware tether triggered frame ingestion: %s", frame.filename)
         _on_intervalometer_frame_captured(frame.data, frame.filename, 30.0)
 
-    tether_daemon = GPhotoTetherDaemon(on_frame_callback=on_tether_frame, simulate=True)
+    tether_daemon = GPhotoTetherDaemon(on_frame_callback=on_tether_frame, simulate=False)
     tether_daemon.start()
 
     yield
@@ -691,10 +876,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+raw_origins = os.environ.get("ASTROLINK_ALLOWED_ORIGINS", "*").strip()
+if raw_origins == "*" or not raw_origins:
+    cors_origins = ["*"]
+    cors_credentials = False
+else:
+    cors_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+    cors_credentials = True
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials=cors_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -738,14 +931,31 @@ async def captive_windows():
 # =====================================================================
 
 
+@app.get("/api/health")
+async def health_check():
+    """Lightweight cloud container health check endpoint."""
+    return {
+        "status": "ok",
+        "neuralProvider": neural_engine.provider_name,
+        "stackCount": session.stacker.total_frames_processed,
+    }
+
+
 @app.post("/api/upload")
-async def upload_frame(file: UploadFile = File(...)):
+async def upload_frame(
+    file: UploadFile = File(...),
+    exposure_seconds: float = Query(30.0, ge=0.05, le=3600.0),
+    pair_code: Optional[str] = Query(None),
+    device_name: Optional[str] = Query(None),
+):
     """Ingests multipart sub-exposures through universal decoding into West-Welford Stacker."""
     try:
         data = await file.read()
         filename = file.filename or "sub_exposure.jpg"
+        if pair_code:
+            pairing_manager.record_upload(pair_code, device_name or "Remote Phone")
 
-        result = session.process_sub_exposure(data, filename=filename)
+        result = session.process_sub_exposure(data, filename=filename, sub_exp_seconds=exposure_seconds)
 
         if not result.get("accepted"):
             return JSONResponse(
@@ -812,6 +1022,206 @@ async def reprocess_master_stack(payload: Dict[str, Any]):
         raise HTTPException(status_code=500, detail=f"Reprocessing failed: {str(e)}")
 
 
+@app.post("/api/auto-enhance")
+async def auto_enhance_master():
+    """Computes an empirical enhancement recipe from real pixel statistics and applies it."""
+    if session.stacker.mean is None or session.stacker.total_frames_processed == 0:
+        raise HTTPException(status_code=400, detail="No stacked subframes available to enhance.")
+    try:
+        rendered = session.auto_enhance()
+        telemetry = rendered["telemetry"]
+        preview = rendered["preview"]
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **telemetry,
+            "preview": preview,
+        })
+        if session.last_preview_webp_bytes:
+            await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
+        return {"status": "enhanced", "telemetry": telemetry, "preview": preview}
+    except Exception as e:
+        logger.error("Auto-enhance failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Auto-enhance failed: {str(e)}")
+
+
+@app.post("/api/calibration/upload")
+async def upload_calibration_frame(
+    file: UploadFile = File(...),
+    frame_type: str = Query(..., pattern="^(dark|flat|bias)$"),
+):
+    """Uploads a real Dark, Flat, or Bias calibration subframe into CalibrationBank."""
+    try:
+        data = await file.read()
+        arr = load_universal_frame(data)
+        cal_status = session.calibration.add_frame(frame_type, arr)
+        telemetry = session.build_telemetry_dict()
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **telemetry,
+            "preview": session.last_preview_webp_b64,
+        })
+        return {"status": "accepted", "calibration": cal_status, "telemetry": telemetry}
+    except Exception as e:
+        logger.error("Calibration upload failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=400, detail=f"Calibration upload failed: {str(e)}")
+
+
+@app.get("/api/calibration/status")
+async def get_calibration_status():
+    """Returns current Dark, Flat, and Bias master frame counts and RAM footprint."""
+    return session.calibration.get_status()
+
+
+@app.post("/api/calibration/clear")
+async def clear_calibration_frames(payload: Optional[Dict[str, Any]] = None):
+    """Clears one or all calibration master frames."""
+    frame_type = str((payload or {}).get("frame_type", "all")).lower()
+    try:
+        cal_status = session.calibration.clear(frame_type)
+        telemetry = session.build_telemetry_dict()
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **telemetry,
+            "preview": session.last_preview_webp_b64,
+        })
+        return {"status": "cleared", "calibration": cal_status, "telemetry": telemetry}
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.post("/api/session/metadata")
+async def update_session_metadata(payload: Dict[str, Any]):
+    """Saves observing target, RA/Dec coordinates, optics focal length, and site location."""
+    meta = session.set_metadata(payload)
+    telemetry = session.build_telemetry_dict()
+    await ws_manager.broadcast_json({
+        "type": "telemetry",
+        **telemetry,
+        "preview": session.last_preview_webp_b64,
+    })
+    return {"status": "saved", "metadata": meta, "telemetry": telemetry}
+
+
+@app.post("/api/pair/create")
+async def create_pairing_code(payload: Optional[Dict[str, Any]] = None):
+    """Generates a 6-character pairing code for QR mobile phone camera / remote bridge pairing."""
+    target_name = str((payload or {}).get("targetName", "")).strip()
+    created = pairing_manager.create_code(target_name=target_name or None)
+    return created
+
+
+@app.post("/api/pair/join")
+async def join_pairing_code(payload: Dict[str, Any]):
+    """Pairs a mobile camera or USB camera bridge node to a session code."""
+    code = str(payload.get("code", "")).strip().upper()
+    device_name = str(payload.get("deviceName", "Remote Camera")).strip()
+    device_kind = str(payload.get("deviceKind", "phone")).strip()
+    try:
+        entry = pairing_manager.join_code(code, device_name=device_name, device_kind=device_kind)
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **session.build_telemetry_dict(),
+            "preview": session.last_preview_webp_b64,
+        })
+        return {"status": "paired", **entry}
+    except ValueError as err:
+        raise HTTPException(status_code=404, detail=str(err))
+
+
+@app.get("/api/pair/status")
+async def get_pairing_status(code: Optional[str] = Query(None)):
+    """Returns active pairing code and connected devices."""
+    return pairing_manager.get_status(code=code)
+
+
+@app.post("/api/hardware/probe-network")
+async def probe_network_hardware(payload: Dict[str, Any]):
+    """Probes a real ASCOM Alpaca (:11111) or INDI (:7624) server on the network."""
+    host = str(payload.get("host", "127.0.0.1")).strip()
+    protocol = str(payload.get("protocol", "alpaca")).strip().lower()
+    default_port = 11111 if protocol == "alpaca" else 7624
+    port = int(payload.get("port", default_port))
+    use_tls = bool(payload.get("useTls", False))
+
+    try:
+        if protocol == "indi":
+            return probe_indi_server(host, port=port)
+        return probe_alpaca_server(host, port=port, use_tls=use_tls)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.post("/api/hardware/mount/connect")
+async def connect_network_mount(payload: Dict[str, Any]):
+    """Connects AstroLink session to a real ASCOM Alpaca telescope mount."""
+    host = str(payload.get("host", "")).strip()
+    port = int(payload.get("port", 11111))
+    device_num = int(payload.get("deviceNumber", 0))
+    use_tls = bool(payload.get("useTls", False))
+    try:
+        mount_status = get_alpaca_mount_status(host, port=port, device_num=device_num, use_tls=use_tls)
+        if not mount_status.get("connected"):
+            raise HTTPException(status_code=502, detail="Alpaca telescope did not return live coordinates.")
+        session.active_mount = mount_status
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **session.build_telemetry_dict(),
+            "preview": session.last_preview_webp_b64,
+        })
+        return mount_status
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.get("/api/hardware/mount/status")
+async def get_connected_mount_status():
+    """Fetches live RA/Dec/Alt/Az telemetry from the currently connected Alpaca mount."""
+    if not session.active_mount:
+        return {"connected": False}
+    cfg = session.active_mount
+    mount_status = get_alpaca_mount_status(
+        cfg["host"],
+        port=int(cfg.get("port", 11111)),
+        device_num=int(cfg.get("deviceNumber", 0)),
+    )
+    session.active_mount = mount_status
+    return mount_status
+
+
+@app.post("/api/hardware/mount/slew")
+async def slew_connected_mount(payload: Dict[str, Any]):
+    """Commands connected ASCOM Alpaca mount to slew to target RA/Dec coordinates."""
+    if not session.active_mount:
+        raise HTTPException(status_code=400, detail="No telescope mount connected yet.")
+    ra_hours = float(payload.get("raHours"))
+    dec_deg = float(payload.get("decDeg"))
+    cfg = session.active_mount
+    try:
+        res = slew_alpaca_mount(
+            cfg["host"],
+            port=int(cfg.get("port", 11111)),
+            ra_hours=ra_hours,
+            dec_deg=dec_deg,
+            device_num=int(cfg.get("deviceNumber", 0)),
+        )
+        return res
+    except (ValueError, RuntimeError) as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.get("/api/download/camera-agent")
+async def download_camera_agent():
+    """Serves the standalone USB DSLR/Folder bridge script for local rigs connecting to cloud servers."""
+    agent_path = PROJECT_ROOT / "astrolink_camera_agent.py"
+    if not agent_path.is_file():
+        raise HTTPException(status_code=404, detail="Camera agent script not found.")
+    return FileResponse(
+        path=agent_path,
+        media_type="text/x-python",
+        filename="astrolink_camera_agent.py",
+    )
+
+
 @app.get("/api/preview/reference")
 async def get_reference_preview():
     """Returns WebP preview of Frame #1 (single unstacked exposure) for Before/After comparison."""
@@ -836,48 +1246,12 @@ async def inspect_star_endpoint(
     return inspect_star_at(source, x=x, y=y, radius=15)
 
 
-@app.post("/api/simulate/burst")
-async def start_simulation_burst(payload: Optional[Dict[str, Any]] = None):
-    """Triggers a fast background deep-sky simulation burst streaming live frames via WebSocket."""
-    cfg = payload or {}
-    target = str(cfg.get("target", "orion")).lower()
-    if target not in ("orion", "andromeda", "cygnus"):
-        target = "orion"
-    frame_count = int(np.clip(int(cfg.get("frame_count", 8)), 1, 30))
-    reset_first = bool(cfg.get("reset_first", True))
-
-    intervalometer.stop_sequence()
-    if reset_first:
-        session.reset()
-        await ws_manager.broadcast_json({
-            "type": "telemetry",
-            **session.build_telemetry_dict(),
-            "preview": None,
-        })
-
-    started = intervalometer.start_sequence(
-        exposure_seconds=15.0,
-        frame_count=frame_count,
-        delay_seconds=0.35,
-        fast_sim=True,
-        target=target,
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="Sequence already active.")
-
-    return {
-        "status": "simulation_started",
-        "target": target,
-        "frame_count": frame_count,
-    }
-
-
 @app.get("/api/export")
 async def export_master_stack(
-    format: str = Query("tiff", pattern="^(tiff|fits|png)$"),
+    format: str = Query("tiff", pattern="^(tiff|fits|png|jpeg)$"),
     processed: bool = Query(False),
 ):
-    """Exports master stack as 16-bit TIFF (default), 32-bit float FITS, or 8-bit PNG."""
+    """Exports master stack as 16-bit TIFF (default), 32-bit float FITS, 8-bit PNG, or graded JPEG."""
     if session.stacker.mean is None or session.stacker.total_frames_processed == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -891,6 +1265,7 @@ async def export_master_stack(
             else session.stacker.get_result()
         )
         stack_count = session.stacker.total_frames_processed
+        meta = session.session_metadata
 
         if format == "fits":
             from astropy.io import fits
@@ -903,6 +1278,20 @@ async def export_master_stack(
             hdu.header["EXPTIME"] = (round(session.total_exp_seconds, 2), "Total integration (s)")
             hdu.header["FWHM"] = (round(session.last_fwhm, 3), "Median stellar FWHM (px)")
             hdu.header["NEURAL"] = (neural_engine.provider_name, "AstroNet accelerator")
+            hdu.header["DATE-OBS"] = (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "UTC export time")
+            if meta.get("objectName"):
+                hdu.header["OBJECT"] = (str(meta["objectName"])[:68], "Target designation")
+            if meta.get("raHours") is not None:
+                hdu.header["RA"] = (round(float(meta["raHours"]) * 15.0, 5), "Target RA (deg)")
+            if meta.get("decDeg") is not None:
+                hdu.header["DEC"] = (round(float(meta["decDeg"]), 5), "Target Dec (deg)")
+            if meta.get("focalLengthMm"):
+                hdu.header["FOCALLEN"] = (round(float(meta["focalLengthMm"]), 1), "Optics focal length (mm)")
+            if meta.get("siteLat") is not None:
+                hdu.header["SITELAT"] = (round(float(meta["siteLat"]), 5), "Site latitude (deg)")
+            if meta.get("siteLon") is not None:
+                hdu.header["SITELONG"] = (round(float(meta["siteLon"]), 5), "Site longitude (deg)")
+
             buf = io.BytesIO()
             hdu.writeto(buf)
             return Response(
@@ -914,17 +1303,21 @@ async def export_master_stack(
                 },
             )
 
-        if format == "png":
+        if format in ("png", "jpeg"):
             stretched_u8 = session._apply_stretch(linear_img)
+            if processed:
+                stretched_u8 = apply_photographic_grading(stretched_u8, session.render_settings)
             bgr_u8 = cv2.cvtColor(stretched_u8, cv2.COLOR_RGB2BGR) if stretched_u8.ndim == 3 else stretched_u8
-            ok, encoded = cv2.imencode(".png", bgr_u8)
+            ext = ".jpg" if format == "jpeg" else ".png"
+            params = [cv2.IMWRITE_JPEG_QUALITY, 94] if format == "jpeg" else []
+            ok, encoded = cv2.imencode(ext, bgr_u8, params)
             if not ok:
-                raise RuntimeError("PNG encoding failed.")
+                raise RuntimeError(f"{format.upper()} encoding failed.")
             return Response(
                 content=encoded.tobytes(),
-                media_type="image/png",
+                media_type="image/jpeg" if format == "jpeg" else "image/png",
                 headers={
-                    "Content-Disposition": "attachment; filename=master_stack_preview.png",
+                    "Content-Disposition": f"attachment; filename=master_stack_preview{ext}",
                     "X-Stack-Count": str(stack_count),
                 },
             )
@@ -982,8 +1375,6 @@ async def websocket_telemetry(websocket: WebSocket):
                 delay_seconds = float(cmd_data.get("delay_seconds", 2.0))
                 iso = cmd_data.get("iso", None)
                 bulb_mode = bool(cmd_data.get("bulb_mode", False))
-                fast_sim = bool(cmd_data.get("fast_sim", False))
-                target = str(cmd_data.get("target", "orion"))
 
                 started = intervalometer.start_sequence(
                     exposure_seconds=exposure_seconds,
@@ -991,38 +1382,10 @@ async def websocket_telemetry(websocket: WebSocket):
                     delay_seconds=delay_seconds,
                     iso=iso,
                     bulb_mode=bulb_mode,
-                    fast_sim=fast_sim,
-                    target=target,
                 )
                 await websocket.send_json({
                     "type": "command_response",
                     "command": "START_SEQUENCE",
-                    "success": started,
-                    "running": intervalometer.is_running,
-                })
-
-            elif command == "START_SIMULATION":
-                target = str(cmd_data.get("target", "orion"))
-                frame_count = int(np.clip(int(cmd_data.get("frame_count", 8)), 1, 30))
-                intervalometer.stop_sequence()
-                if bool(cmd_data.get("reset_first", True)):
-                    session.reset()
-                started = intervalometer.start_sequence(
-                    exposure_seconds=15.0,
-                    frame_count=frame_count,
-                    delay_seconds=0.35,
-                    fast_sim=True,
-                    target=target,
-                )
-                await ws_manager.broadcast_json({
-                    "type": "telemetry",
-                    **session.build_telemetry_dict(),
-                    "intervalometerRunning": started,
-                    "preview": session.last_preview_webp_b64,
-                })
-                await websocket.send_json({
-                    "type": "command_response",
-                    "command": "START_SIMULATION",
                     "success": started,
                     "running": intervalometer.is_running,
                 })
@@ -1067,6 +1430,26 @@ async def websocket_telemetry(websocket: WebSocket):
                 })
                 if session.last_preview_webp_bytes:
                     await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
+
+            elif command == "AUTO_ENHANCE":
+                if session.stacker.total_frames_processed > 0:
+                    rendered = session.auto_enhance()
+                    await ws_manager.broadcast_json({
+                        "type": "telemetry",
+                        **rendered["telemetry"],
+                        "preview": rendered["preview"],
+                    })
+                    if session.last_preview_webp_bytes:
+                        await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
+
+            elif command == "SET_METADATA":
+                meta_patch = cmd_data.get("metadata") if isinstance(cmd_data.get("metadata"), dict) else cmd_data
+                session.set_metadata(meta_patch)
+                await ws_manager.broadcast_json({
+                    "type": "telemetry",
+                    **session.build_telemetry_dict(),
+                    "preview": session.last_preview_webp_b64,
+                })
 
             elif command == "INSPECT_STAR":
                 x = int(cmd_data.get("x", 0))

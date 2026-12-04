@@ -1,16 +1,19 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
+  Camera,
+  CheckCircle2,
+  Columns2,
+  Compass,
   Crosshair,
+  FolderOpen,
+  Grid3X3,
+  Loader2,
+  Maximize2,
+  Smartphone,
+  UploadCloud,
+  X,
   ZoomIn,
   ZoomOut,
-  Maximize2,
-  X,
-  UploadCloud,
-  CheckCircle2,
-  Loader2,
-  Columns2,
-  Grid3X3,
-  Play,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
@@ -18,8 +21,13 @@ export default function Viewport({
   previewUrl,
   telemetry,
   isCrimson,
-  backendUrl,
-  onRunSimulation,
+  gradingOpen,
+  onUploadFiles,
+  onOpenPhoneCamera,
+  onToggleFolderWatch,
+  onOpenSkyMap,
+  onOpenConnections,
+  beforeAfter,
   starPsf,
   loadingPsf,
   onInspectStar,
@@ -52,6 +60,7 @@ export default function Viewport({
   const [splitActive, setSplitActive] = useState(false);
   const [splitPct, setSplitPct] = useState(50);
   const [showTiltGrid, setShowTiltGrid] = useState(false);
+  const effectiveSplit = splitActive || Boolean(beforeAfter);
 
   // Drag & Drop & Upload State
   const [isDragOver, setIsDragOver] = useState(false);
@@ -78,14 +87,14 @@ export default function Viewport({
 
   // Request single-sub reference preview over WebSocket/HTTP when split mode toggles on
   useEffect(() => {
-    if (!splitActive || stackCount < 1) {
+    if (!effectiveSplit || stackCount < 1) {
       refImageRef.current = null;
       return;
     }
     if (onRequestReferencePreview) {
       onRequestReferencePreview();
     }
-  }, [splitActive, stackCount, onRequestReferencePreview]);
+  }, [effectiveSplit, stackCount, onRequestReferencePreview]);
 
   useEffect(() => {
     if (!referencePreviewUrl) {
@@ -206,7 +215,7 @@ export default function Viewport({
     ctx.drawImage(img, 0, 0, img.width, img.height);
 
     // Optional Split-Wipe Reference Single-Sub Overlay on Left Side
-    if (splitActive && refImageRef.current) {
+    if (effectiveSplit && refImageRef.current) {
       const refImg = refImageRef.current;
       const splitX = (splitPct / 100) * img.width;
       ctx.save();
@@ -258,7 +267,7 @@ export default function Viewport({
     if (targetPoint && showLoupe && img) {
       renderLoupe(img, targetPoint.imgX, targetPoint.imgY);
     }
-  }, [transform, targetPoint, showLoupe, isCrimson, splitActive, splitPct, showTiltGrid, zoneFwhm, renderStarFieldPlaceholder, renderReticle, renderLoupe]);
+  }, [transform, targetPoint, showLoupe, isCrimson, effectiveSplit, splitPct, showTiltGrid, zoneFwhm, renderStarFieldPlaceholder, renderReticle, renderLoupe]);
 
   useEffect(() => {
     if (!previewUrl) {
@@ -438,20 +447,13 @@ export default function Viewport({
     });
 
     let successCount = 0;
-    for (let i = 0; i < validFiles.length; i++) {
-      const file = validFiles[i];
-      const formData = new FormData();
-      formData.append('file', file);
-      try {
-        const res = await fetch(`${backendUrl || ''}/api/upload`, { method: 'POST', body: formData });
-        if (res.ok) successCount++;
-      } catch {
-        // Handled cleanly in summary
-      }
-      setUploadStatus({
-        text: `Stacking ${i + 1}/${validFiles.length}: ${file.name}`,
-        progress: Math.round(((i + 1) / validFiles.length) * 100),
-        type: 'info',
+    if (onUploadFiles) {
+      successCount = await onUploadFiles(validFiles, (idx, fname) => {
+        setUploadStatus({
+          text: `Stacking ${idx + 1}/${validFiles.length}: ${fname}`,
+          progress: Math.round(((idx + 1) / validFiles.length) * 100),
+          type: 'info',
+        });
       });
     }
 
@@ -527,44 +529,72 @@ export default function Viewport({
         className="w-full h-full block"
       />
 
-      {/* Empty-State Quick Launch Overlay */}
+      {/* Empty-State Real Capture & Stacking Launch Overlay */}
       {stackCount === 0 && !previewUrl && !isDragOver && (
         <div className="absolute inset-0 z-20 flex items-center justify-center p-4 pointer-events-none">
           <div className="pointer-events-auto max-w-lg w-full instrument-panel rounded-2xl p-6 text-center space-y-5 shadow-2xl">
             <div className="space-y-1.5">
               <div className="label-micro opacity-55">OBSERVATORY VIEWPORT READY</div>
               <h2 className="font-serif-display text-2xl sm:text-3xl">
-                Drop RAW / FITS subframes or run a neural field simulation.
+                Connect a camera, watch a capture folder, or drop subframes.
               </h2>
               <p className="text-xs opacity-65">
-                Accepts FITS, Canon CR2/CR3, Nikon NEF, Sony ARW, Apple ProRAW DNG, and 16-bit TIFF.
+                Supports Phone Camera, USB DSLR/ZWO via Bridge, N.I.N.A./ASIAIR folders, FITS, CR2/CR3, NEF, ARW, DNG & TIFF.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                { id: 'orion', label: 'M42 Orion' },
-                { id: 'andromeda', label: 'M31 Andromeda' },
-                { id: 'cygnus', label: 'NGC 7000 Cygnus' },
-              ].map((sim) => (
-                <button
-                  key={sim.id}
-                  id={`empty-sim-${sim.id}`}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    if (onRunSimulation) onRunSimulation(sim.id);
-                  }}
-                  className={`h-10 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
-                    isCrimson
-                      ? 'border-red-800/60 bg-red-950/30 hover:bg-red-900/40 text-red-300'
-                      : 'border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-[#F4F3EF]'
-                  }`}
-                >
-                  <Play className="w-3 h-3 fill-current" />
-                  <span>{sim.label}</span>
-                </button>
-              ))}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                id="empty-phone-camera-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onOpenPhoneCamera) onOpenPhoneCamera();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <span>Phone Camera</span>
+              </button>
+
+              <button
+                id="empty-folder-watch-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onToggleFolderWatch) onToggleFolderWatch();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#38B2AC]" />
+                <span>Watch Folder</span>
+              </button>
+
+              <button
+                id="empty-skymap-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onOpenSkyMap) onOpenSkyMap();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <Compass className="w-3.5 h-3.5 text-[#38B2AC]" />
+                <span>Sky Map</span>
+              </button>
+
+              <button
+                id="empty-pair-qr-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onOpenConnections) onOpenConnections();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <span>Pair Phone / Mount</span>
+              </button>
             </div>
 
             <button
@@ -579,7 +609,7 @@ export default function Viewport({
               }`}
             >
               <UploadCloud className="w-4 h-4" />
-              <span>Select Sub-Exposures from Disk</span>
+              <span>Select Photos, RAW, or FITS Files</span>
             </button>
           </div>
         </div>
@@ -608,7 +638,7 @@ export default function Viewport({
       )}
 
       {/* Split-Wipe Divider Slider Bar when active */}
-      {splitActive && stackCount >= 1 && (
+      {effectiveSplit && stackCount >= 1 && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full instrument-panel flex items-center gap-3 text-[11px] font-instrument">
           <span className="opacity-65">SUB #1</span>
           <input
@@ -625,7 +655,11 @@ export default function Viewport({
       )}
 
       {/* Floating Viewport Quick Controls (Top-Right) */}
-      <div className="absolute top-20 right-4 z-30 flex flex-col gap-2">
+      <div
+        className={`absolute top-20 z-30 flex-col gap-2 transition-all duration-300 ${
+          gradingOpen ? 'hidden md:flex md:right-[25.5rem]' : 'flex right-4'
+        }`}
+      >
         <button
           id="viewport-fit-screen"
           type="button"

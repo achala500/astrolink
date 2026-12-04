@@ -1,9 +1,9 @@
 import React, { useState, useCallback } from 'react';
-import { ArrowLeft, Camera, KeyRound, User } from 'lucide-react';
+import { ArrowLeft, Camera, Compass, KeyRound, Smartphone, User } from 'lucide-react';
 import DynamicIsland from './DynamicIsland';
 import Viewport from './Viewport';
 import Dock from './Dock';
-import NeuralGradingPanel from './NeuralGradingPanel';
+import PhotoEditorPanel from './PhotoEditorPanel';
 import SubframeLedger from './SubframeLedger';
 import SessionSheet from './SessionSheet';
 import ExportSheet from './ExportSheet';
@@ -17,9 +17,11 @@ export default function ObservatoryStudio({
   isCrimson,
   onToggleCrimson,
   onBackEditorial,
-  onRunSimulation,
+  onOpenSkyMap,
+  onOpenPhoneCamera,
   telemetry,
   isConnected,
+  isStandalone,
   previewUrl,
   gpsCoords,
   backendUrl,
@@ -37,7 +39,22 @@ export default function ObservatoryStudio({
   onStartSequence,
   onStopSequence,
   onResetStack,
+  onUploadFiles,
   onUpdateRenderSettings,
+  onAutoEnhance,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  onUploadCalibration,
+  onClearCalibration,
+  onSaveMetadata,
+  onSaveBackendUrl,
+  onMountConnected,
+  onExportLocal,
+  folderWatchActive,
+  folderWatchName,
+  onToggleFolderWatch,
   studioNotice,
   starPsf,
   loadingPsf,
@@ -49,6 +66,7 @@ export default function ObservatoryStudio({
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [gradingOpen, setGradingOpen] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [beforeAfter, setBeforeAfter] = useState(false);
   const [sessionSheetOpen, setSessionSheetOpen] = useState(false);
   const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -60,6 +78,7 @@ export default function ObservatoryStudio({
   }, []);
 
   const isUnlimited = telemetry?.license?.isUnlimited;
+  const activeTargetObj = telemetry?.sessionMetadata?.objectName;
 
   return (
     <div
@@ -68,7 +87,7 @@ export default function ObservatoryStudio({
       }`}
     >
       {/* Top Studio Control Bar (Top-Left) */}
-      <div className="fixed top-4 left-4 z-40 flex items-center gap-2">
+      <div className="fixed top-4 left-4 z-40 flex items-center gap-1.5">
         <button
           id="studio-back-editorial"
           type="button"
@@ -76,14 +95,14 @@ export default function ObservatoryStudio({
             soundEngine.playClick();
             onBackEditorial();
           }}
-          className={`h-10 px-3.5 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
+          className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
             isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
           }`}
-          title="Return to Editorial Overview"
+          title="Return to Observatory Home"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden sm:inline">
-            Editorial
+          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
+            Home
           </span>
         </button>
 
@@ -94,15 +113,48 @@ export default function ObservatoryStudio({
             soundEngine.playClick();
             setCameraModalOpen(true);
           }}
-          className={`h-10 px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
+          className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
             isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
           }`}
-          title="Camera Tether & USB Hardware Hub"
+          title="Devices, QR Pair, Calibration & Cloud Hub"
         >
-          <Camera className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
-          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden lg:inline">
-            Hardware
+          <Smartphone className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
+            Connect
           </span>
+        </button>
+
+        <button
+          id="studio-open-skymap"
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            onOpenSkyMap();
+          }}
+          className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+          }`}
+          title={activeTargetObj ? `Target: ${activeTargetObj}` : 'Real-Time Sky Map & Target Planner'}
+        >
+          <Compass className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
+            {activeTargetObj ? activeTargetObj.split(' ')[0] : 'Sky Map'}
+          </span>
+        </button>
+
+        <button
+          id="studio-open-phone-camera"
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            onOpenPhoneCamera();
+          }}
+          className={`h-9 w-9 rounded-full flex items-center justify-center border shadow-xl transition-all active:scale-95 ${
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+          }`}
+          title="Open Phone Camera"
+        >
+          <Camera className="w-3.5 h-3.5" />
         </button>
 
         <button
@@ -112,13 +164,13 @@ export default function ObservatoryStudio({
             soundEngine.playClick();
             setLicenseModalOpen(true);
           }}
-          className={`h-10 px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
+          className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
             isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
           }`}
           title="Offline Ed25519 License Status"
         >
           <KeyRound className={`w-3.5 h-3.5 ${isUnlimited ? 'text-[#38B2AC]' : 'text-[#E5A93C]'}`} />
-          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden md:inline">
+          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
             {isUnlimited ? 'PRO' : 'TRIAL'}
           </span>
         </button>
@@ -130,10 +182,10 @@ export default function ObservatoryStudio({
             soundEngine.playClick();
             setAuthModalOpen(true);
           }}
-          className={`h-10 w-10 rounded-full flex items-center justify-center border shadow-xl transition-all active:scale-95 ${
+          className={`h-9 w-9 rounded-full flex items-center justify-center border shadow-xl transition-all active:scale-95 ${
             isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
           }`}
-          title="Observer Profile"
+          title="Observer & Optics Profile"
         >
           <User className="w-3.5 h-3.5 opacity-80" />
         </button>
@@ -142,7 +194,7 @@ export default function ObservatoryStudio({
       {/* Dynamic Island Telemetry Capsule */}
       <DynamicIsland
         telemetry={telemetry}
-        isConnected={isConnected}
+        isConnected={isConnected || isStandalone}
         isCrimson={isCrimson}
         audioEnabled={audioEnabled}
         onToggleAudio={() => setAudioEnabled(soundEngine.toggleSound())}
@@ -162,8 +214,13 @@ export default function ObservatoryStudio({
         previewUrl={previewUrl}
         telemetry={telemetry}
         isCrimson={isCrimson}
-        backendUrl={backendUrl}
-        onRunSimulation={onRunSimulation}
+        gradingOpen={gradingOpen}
+        onUploadFiles={onUploadFiles}
+        onOpenPhoneCamera={onOpenPhoneCamera}
+        onToggleFolderWatch={onToggleFolderWatch}
+        onOpenSkyMap={onOpenSkyMap}
+        onOpenConnections={() => setCameraModalOpen(true)}
+        beforeAfter={beforeAfter}
         starPsf={starPsf}
         loadingPsf={loadingPsf}
         onInspectStar={onInspectStar}
@@ -172,8 +229,8 @@ export default function ObservatoryStudio({
         onRequestReferencePreview={onRequestReferencePreview}
       />
 
-      {/* Collapsible Neural & Optical Grading Drawer */}
-      <NeuralGradingPanel
+      {/* Collapsible Plain-Language & Pro Photo Editor */}
+      <PhotoEditorPanel
         isOpen={gradingOpen}
         onClose={() => setGradingOpen(false)}
         isCrimson={isCrimson}
@@ -181,6 +238,13 @@ export default function ObservatoryStudio({
         histogram={telemetry?.histogram}
         neuralProvider={telemetry?.neuralProvider}
         computeMs={telemetry?.computeMs}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        beforeAfter={beforeAfter}
+        onToggleBeforeAfter={() => setBeforeAfter((v) => !v)}
+        onUndo={onUndo}
+        onRedo={onRedo}
+        onAutoEnhance={onAutoEnhance}
         onUpdateSettings={onUpdateRenderSettings}
       />
 
@@ -201,6 +265,8 @@ export default function ObservatoryStudio({
         onResetStack={onResetStack}
         onOpenSettings={() => setSessionSheetOpen(true)}
         onOpenExport={() => setExportSheetOpen(true)}
+        onOpenSkyMap={onOpenSkyMap}
+        onOpenPhoneCamera={onOpenPhoneCamera}
         isCrimson={isCrimson}
         onToggleCrimson={onToggleCrimson}
         gradingOpen={gradingOpen}
@@ -237,6 +303,8 @@ export default function ObservatoryStudio({
         gpsCoords={gpsCoords}
         backendUrl={backendUrl}
         previewUrl={previewUrl}
+        isStandalone={isStandalone}
+        onExportLocal={onExportLocal}
       />
 
       <FeedbackSheet isCrimson={isCrimson} backendUrl={backendUrl} />
@@ -245,6 +313,7 @@ export default function ObservatoryStudio({
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         isCrimson={isCrimson}
+        onSaveMetadata={onSaveMetadata}
       />
 
       <CameraModal
@@ -252,6 +321,18 @@ export default function ObservatoryStudio({
         onClose={() => setCameraModalOpen(false)}
         isCrimson={isCrimson}
         backendUrl={backendUrl}
+        isStandalone={isStandalone}
+        calibration={telemetry?.calibration}
+        pairingStatus={telemetry?.pairing}
+        mountStatus={telemetry?.mount}
+        folderWatchActive={folderWatchActive}
+        folderWatchName={folderWatchName}
+        onOpenPhoneCamera={onOpenPhoneCamera}
+        onToggleFolderWatch={onToggleFolderWatch}
+        onUploadCalibration={onUploadCalibration}
+        onClearCalibration={onClearCalibration}
+        onSaveBackendUrl={onSaveBackendUrl}
+        onMountConnected={onMountConnected}
       />
 
       <LicenseModal

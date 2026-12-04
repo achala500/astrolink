@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import {
-  Play,
-  Square,
-  Sliders,
-  Cpu,
-  ListChecks,
+  Camera,
+  Compass,
   Download,
-  RotateCcw,
-  Moon,
   Flame,
+  ListChecks,
+  Moon,
+  Play,
+  RotateCcw,
+  Sliders,
+  Square,
+  Wand2,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
@@ -19,6 +21,8 @@ export default function Dock({
   onResetStack,
   onOpenSettings,
   onOpenExport,
+  onOpenSkyMap,
+  onOpenPhoneCamera,
   isCrimson,
   onToggleCrimson,
   gradingOpen,
@@ -40,9 +44,9 @@ export default function Dock({
   };
 
   return (
-    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[94vw] max-w-2xl pointer-events-auto">
+    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[96vw] max-w-3xl pointer-events-auto">
       <div
-        className={`p-2 rounded-full border shadow-2xl flex items-center justify-between gap-1 sm:gap-2 spring-transition ${
+        className={`p-2 rounded-full border shadow-2xl flex items-center justify-between gap-1 sm:gap-1.5 spring-transition ${
           isCrimson
             ? 'bg-black/95 border-red-900/50 text-red-400'
             : 'instrument-panel text-[#F4F3EF]'
@@ -51,17 +55,45 @@ export default function Dock({
         {/* Left Controls */}
         <div className="flex items-center gap-1">
           <button
+            id="dock-open-camera"
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenPhoneCamera();
+            }}
+            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-white/[0.07] transition-all active:scale-95 text-xs font-medium"
+            title="Phone Camera Capture"
+          >
+            <Camera className="w-4 h-4 text-[#E5A93C]" />
+            <span className="hidden lg:inline">Camera</span>
+          </button>
+
+          <button
+            id="dock-open-skymap"
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenSkyMap();
+            }}
+            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-white/[0.07] transition-all active:scale-95 text-xs font-medium"
+            title="Real-Time Sky Map"
+          >
+            <Compass className="w-4 h-4 text-[#38B2AC]" />
+            <span className="hidden lg:inline">Sky Map</span>
+          </button>
+
+          <button
             id="dock-plan-sequence"
             type="button"
             onClick={() => {
               soundEngine.playClick();
               onOpenSettings();
             }}
-            className="min-w-[44px] h-11 px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-white/[0.07] transition-all active:scale-95 text-xs font-medium"
+            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-white/[0.07] transition-all active:scale-95 text-xs font-medium"
             title="Capture Sequence Plan"
           >
             <Sliders className="w-4 h-4" />
-            <span className="hidden md:inline">Plan</span>
+            <span className="hidden xl:inline">Plan</span>
           </button>
 
           <button
@@ -71,17 +103,17 @@ export default function Dock({
               soundEngine.playClick();
               onToggleGrading();
             }}
-            className={`min-w-[44px] h-11 px-3 rounded-full flex items-center justify-center gap-1.5 border transition-all active:scale-95 text-xs font-medium ${
+            className={`min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 border transition-all active:scale-95 text-xs font-medium ${
               gradingOpen
                 ? isCrimson
                   ? 'bg-red-950/60 border-red-500 text-red-200'
                   : 'bg-[#E5A93C]/20 border-[#E5A93C]/50 text-[#E5A93C]'
-                : 'border-transparent hover:bg-white/[0.07] opacity-80 hover:opacity-100'
+                : 'border-transparent hover:bg-white/[0.07] opacity-85 hover:opacity-100'
             }`}
-            title="Neural & Optical Grading Drawer"
+            title="Simple & Advanced Photo Editor"
           >
-            <Cpu className="w-4 h-4" />
-            <span className="hidden md:inline">Neural</span>
+            <Wand2 className="w-4 h-4" />
+            <span className="hidden md:inline">Editor</span>
           </button>
 
           <button
@@ -91,17 +123,17 @@ export default function Dock({
               soundEngine.playClick();
               onToggleLedger();
             }}
-            className={`min-w-[44px] h-11 px-3 rounded-full flex items-center justify-center gap-1.5 border transition-all active:scale-95 text-xs font-medium ${
+            className={`min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 border transition-all active:scale-95 text-xs font-medium ${
               ledgerOpen
                 ? isCrimson
                   ? 'bg-red-950/60 border-red-500 text-red-200'
                   : 'bg-[#38B2AC]/20 border-[#38B2AC]/50 text-[#38B2AC]'
-                : 'border-transparent hover:bg-white/[0.07] opacity-80 hover:opacity-100'
+                : 'border-transparent hover:bg-white/[0.07] opacity-85 hover:opacity-100'
             }`}
             title="Subframe Quality Ledger"
           >
             <ListChecks className="w-4 h-4" />
-            <span className="hidden md:inline">Ledger</span>
+            <span className="hidden xl:inline">Ledger</span>
           </button>
         </div>
 
@@ -115,14 +147,14 @@ export default function Dock({
                 soundEngine.playClick();
                 onStopSequence();
               }}
-              className={`h-11 px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all active:scale-95 ${
+              className={`h-11 px-4 sm:px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all active:scale-95 ${
                 isCrimson
                   ? 'bg-red-600 text-black hover:bg-red-500'
                   : 'bg-[#D93829] text-white hover:bg-[#e84838]'
               }`}
             >
               <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Stop Run</span>
+              <span>Stop</span>
             </button>
           ) : (
             <button
@@ -132,7 +164,7 @@ export default function Dock({
                 soundEngine.playClick();
                 onStartSequence();
               }}
-              className={`h-11 px-5 sm:px-6 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all active:scale-95 ${
+              className={`h-11 px-4 sm:px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all active:scale-95 ${
                 isCrimson
                   ? 'bg-red-600 text-black hover:bg-red-500'
                   : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
@@ -150,7 +182,7 @@ export default function Dock({
             id="dock-reset-stack"
             type="button"
             onClick={handleResetTap}
-            className={`min-w-[44px] h-11 px-3 rounded-full flex items-center justify-center gap-1 transition-all active:scale-95 border ${
+            className={`min-w-[40px] h-11 px-2.5 rounded-full flex items-center justify-center gap-1 transition-all active:scale-95 border ${
               confirmReset
                 ? 'bg-[#D93829]/25 border-[#D93829] text-[#fca5a5]'
                 : 'border-transparent hover:bg-white/[0.07] opacity-75 hover:opacity-100'
@@ -158,7 +190,7 @@ export default function Dock({
             title={confirmReset ? 'Tap again to confirm stack reset' : 'Reset Master Stack'}
           >
             <RotateCcw className="w-4 h-4" />
-            {confirmReset && <span className="font-instrument text-[10px]">CONFIRM?</span>}
+            {confirmReset && <span className="font-instrument text-[10px]">RESET?</span>}
           </button>
 
           <button
@@ -168,8 +200,8 @@ export default function Dock({
               soundEngine.playClick();
               onOpenExport();
             }}
-            className="min-w-[44px] h-11 px-3 rounded-full flex items-center justify-center gap-1.5 border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] transition-all active:scale-95 text-xs font-medium"
-            title="Export Master Stack (TIFF / FITS / PNG)"
+            className="min-w-[40px] h-11 px-3 rounded-full flex items-center justify-center gap-1.5 border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] transition-all active:scale-95 text-xs font-medium"
+            title="Export Master Stack (TIFF / FITS / PNG / JPEG)"
           >
             <Download className="w-4 h-4" />
             <span className="hidden md:inline">Export</span>
@@ -182,7 +214,7 @@ export default function Dock({
               soundEngine.playClick();
               onToggleCrimson();
             }}
-            className={`min-w-[44px] h-11 px-3 rounded-full flex items-center justify-center transition-all active:scale-95 border ${
+            className={`min-w-[40px] h-11 px-2.5 rounded-full flex items-center justify-center transition-all active:scale-95 border ${
               isCrimson
                 ? 'bg-red-600 text-black border-red-500'
                 : 'border-transparent hover:bg-white/[0.07] opacity-75 hover:opacity-100'
