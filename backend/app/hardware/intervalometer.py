@@ -1,6 +1,6 @@
 """Hardware intervalometer module for USB camera control and exposure sequencing.
 
-Controls DSLR and mirrorless cameras via libgphoto2 (or simulation fallback).
+Controls DSLR and mirrorless cameras via libgphoto2 (or deep-sky simulation fallback).
 Executes precision exposure sequences with sensor cooldown delays, bulb mode handling,
 in-memory buffer extraction, and automated delivery to the universal frame loader.
 """
@@ -10,8 +10,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Optional
 
+import cv2
 import numpy as np
 
 logger = logging.getLogger("astrolink.intervalometer")
@@ -29,20 +30,22 @@ class CameraIntervalometer:
         self,
         on_frame_captured: Optional[Callable[[bytes, str, float], None]] = None,
         simulate: bool = False,
+        on_sequence_finished: Optional[Callable[[], None]] = None,
     ):
         """Initializes the intervalometer.
 
         Args:
             on_frame_captured: Callback accepting (data_bytes, filename, exposure_seconds).
-            simulate: If True, operates in simulation mode with synthetic exposures.
+            simulate: Test-only flag for offline CI intervalometer timing verification.
+            on_sequence_finished: Optional callback invoked when the sequence worker exits.
         """
         self.on_frame_captured = on_frame_captured
+        self.on_sequence_finished = on_sequence_finished
         self.simulate = simulate
 
         self.camera: Any = None
         self._gp: Any = None
-        self._cv2_cap: Any = None
-        self.camera_mode: str = "auto"  # "gphoto2", "opencv", "simulate"
+        self.camera_mode: str = "auto"  # "gphoto2", "folder_watch", "test_stub"
         self._is_connected: bool = False
         self._is_running: bool = False
         self._stop_event = threading.Event()
@@ -52,7 +55,6 @@ class CameraIntervalometer:
         self.total_frames: int = 0
         self.last_error: Optional[str] = None
 
-        # Check if gphoto2 python bindings are available
         try:
             import gphoto2 as gp
 
@@ -71,23 +73,17 @@ class CameraIntervalometer:
         return self._is_running
 
     def connect(self) -> bool:
-        """Initializes hardware camera connection (DSLR PTP or OpenCV USB Camera).
-
-        Returns:
-            True if connection established, False otherwise.
-        """
+        """Initializes hardware camera connection (DSLR PTP or real-capture standby)."""
         if self._is_connected:
             return True
 
-        # 1. Explicit simulation requested
         if self.simulate:
-            self.camera_mode = "simulate"
+            self.camera_mode = "test_stub"
             self._is_connected = True
             self.last_error = None
-            logger.info("Intervalometer connected in explicit simulation mode.")
+            logger.info("Intervalometer connected in explicit unit-test mode.")
             return True
 
-        # 2. Try DSLR / Mirrorless USB connection via libgphoto2
         if self._gp is not None:
             try:
                 self.camera = self._gp.Camera()
@@ -101,11 +97,10 @@ class CameraIntervalometer:
                 logger.debug("No gphoto2 DSLR camera detected: %s", e)
                 self.camera = None
 
-        # 3. Dedicated Astronomy Camera / Hot Folder Mode (N.I.N.A, ASIAIR, SharpCap, ZWO/QHY)
-        # In field operations, astro cameras write directly to incoming directory
         self.camera_mode = "folder_watch"
         self._is_connected = True
-        logger.info("Camera station armed in Astro Hot-Folder & Direct File Ingestion mode.")
+        self.last_error = None
+        logger.info("Camera station armed in real-capture standby (Phone Camera / Hot-Folder / USB).")
         return True
 
     def disconnect(self) -> None:
@@ -142,25 +137,21 @@ class CameraIntervalometer:
         exposure_seconds: float,
         bulb_mode: bool,
         iso: Optional[Any],
-    ) -> bytes:
-        """Executes a single hardware exposure and fetches data into memory."""
-        import cv2
+    ) -> Optional[bytes]:
+        """Executes a single hardware exposure when gphoto2 camera is ready."""
+        if self.camera_mode != "gphoto2" or self.camera is None or self._gp is None:
+            return None
 
-        # 1. DSLR / Mirrorless Capture via libgphoto2 (when camera is present)
-        if self.camera_mode == "gphoto2" and self.camera:
-            if iso is not None:
-                self._set_camera_config("iso", iso)
+        if iso is not None:
+            self._set_camera_config("iso", iso)
 
         if bulb_mode or exposure_seconds > 30.0:
-            # Bulb mode exposure
             logger.info("Starting bulb exposure: %.1f seconds", exposure_seconds)
             try:
-                # Canon EOS bulb trigger
                 self._set_camera_config("eosbulb", 1)
             except Exception as e:
                 logger.debug("Bulb start config skipped/unsupported on this model: %s", e)
 
-            # Wait precisely for exposure duration
             time.sleep(exposure_seconds)
 
             try:
@@ -168,54 +159,24 @@ class CameraIntervalometer:
             except Exception as e:
                 logger.debug("Bulb stop config skipped/unsupported on this model: %s", e)
 
-            # Fetch the resulting image from the camera
             camera_file = self.camera.file_get(
                 self._gp.GP_PORT_USB, "bulb_capture.jpg", self._gp.GP_FILE_TYPE_NORMAL
             )
             return camera_file.get_data_and_size()
-        else:
-            # Standard shutter speed preset
-            self._set_camera_config("shutterspeed", f"{exposure_seconds}")
-            file_path = self.camera.capture(self._gp.GP_CAPTURE_IMAGE)
-            camera_file = self.camera.file_get(
-                file_path.folder, file_path.name, self._gp.GP_FILE_TYPE_NORMAL
-            )
-            return camera_file.get_data_and_size()
 
-        # Fallback if no physical DSLR attached
-        return self._capture_simulated_shot(self.current_frame, exposure_seconds)
+        self._set_camera_config("shutterspeed", f"{exposure_seconds}")
+        file_path = self.camera.capture(self._gp.GP_CAPTURE_IMAGE)
+        camera_file = self.camera.file_get(
+            file_path.folder, file_path.name, self._gp.GP_FILE_TYPE_NORMAL
+        )
+        return camera_file.get_data_and_size()
 
-    def _capture_simulated_shot(
-        self,
-        frame_idx: int,
-        exposure_seconds: float,
-    ) -> bytes:
-        """Generates a realistic synthetic JPEG frame for testing / simulation."""
-        import cv2
-
-        width, height = 512, 512
-        rng = np.random.default_rng(1000 + frame_idx)
-        field = np.zeros((height, width), dtype=np.float32)
-
-        # Generate stars with slight tracking drift per frame
-        drift_x = float(frame_idx * 2.5)
-        drift_y = float(frame_idx * -1.5)
-
-        x_coords = rng.uniform(40, width - 40, 50) + drift_x
-        y_coords = rng.uniform(40, height - 40, 50) + drift_y
-        intensities = rng.uniform(0.5, 1.0, 50)
-
-        y_grid, x_grid = np.mgrid[0:height, 0:width]
-
-        for x0, y0, intensity in zip(x_coords, y_coords, intensities):
-            if 0 <= x0 < width and 0 <= y0 < height:
-                r2 = (x_grid - x0) ** 2 + (y_grid - y0) ** 2
-                field += (intensity * np.exp(-r2 / (2.0 * 1.8**2))).astype(np.float32)
-
-        field = np.clip(field + 0.05 + rng.normal(0, 0.005, (height, width)), 0.0, 1.0)
-        u8 = (field * 255.0).astype(np.uint8)
-        ok, buf = cv2.imencode(".jpg", u8, [cv2.IMWRITE_JPEG_QUALITY, 95])
-        return buf.tobytes()
+    @staticmethod
+    def _capture_test_stub() -> bytes:
+        """Returns a minimal 64x64 PNG strictly for simulate=True unit tests."""
+        blank = np.zeros((64, 64, 3), dtype=np.uint8)
+        ok, buf = cv2.imencode(".png", blank)
+        return buf.tobytes() if ok else b""
 
     def _sequence_worker(
         self,
@@ -225,20 +186,37 @@ class CameraIntervalometer:
         iso: Optional[Any],
         bulb_mode: bool,
     ) -> None:
-        """Worker thread executing the intervalometer loop."""
+        """Worker thread executing the intervalometer loop without ever fabricating data."""
         self._is_running = True
         self.total_frames = frame_count
         self.current_frame = 0
 
-        # Enforce minimum 2.0s cooldown delay
         effective_delay = max(2.0, float(delay_seconds))
+        use_gphoto = self.camera_mode == "gphoto2" and self.camera is not None and not self.simulate
+
+        if not self.simulate and not use_gphoto:
+            logger.info(
+                "Intervalometer armed in real-capture standby "
+                "(waiting for Phone Camera, USB DSLR, or Hot Folder frames)."
+            )
+            while not self._stop_event.is_set():
+                time.sleep(0.2)
+            self._is_running = False
+            if self.on_sequence_finished:
+                try:
+                    self.on_sequence_finished()
+                except Exception as err:
+                    logger.debug("Sequence finished callback failed: %s", err)
+            return
+
         logger.info(
-            "Starting sequence: %d frames, %.1fs exp, %.1fs cooldown (bulb=%s, iso=%s)",
+            "Starting sequence: %d frames, %.1fs exp, %.2fs cooldown (bulb=%s, iso=%s, test_stub=%s)",
             frame_count,
             exposure_seconds,
             effective_delay,
             bulb_mode,
             iso,
+            self.simulate,
         )
 
         for i in range(frame_count):
@@ -247,38 +225,37 @@ class CameraIntervalometer:
                 break
 
             self.current_frame = i + 1
-            filename = f"capture_{self.current_frame:04d}.jpg"
+            filename = f"test_stub_{self.current_frame:04d}.png" if self.simulate else f"capture_{self.current_frame:04d}.jpg"
             logger.info("Executing exposure %d/%d (%.1fs)...", self.current_frame, frame_count, exposure_seconds)
 
             try:
-                if self.camera_mode == "simulate":
-                    # In simulation mode, sleep briefly to simulate exposure
-                    sim_exp_time = min(0.5, exposure_seconds)
-                    time.sleep(sim_exp_time)
-                    data = self._capture_simulated_shot(self.current_frame, exposure_seconds)
+                if self.simulate:
+                    time.sleep(min(0.15, max(0.0, exposure_seconds)))
+                    data = self._capture_test_stub()
                 else:
                     data = self._capture_physical_shot(exposure_seconds, bulb_mode, iso)
 
-                # Pass captured in-memory file buffer directly to ingestion callback
-                if self.on_frame_captured:
+                if data and self.on_frame_captured:
                     self.on_frame_captured(data, filename, exposure_seconds)
 
             except Exception as e:
                 logger.error("Error capturing frame %d: %s", self.current_frame, e)
                 self.last_error = str(e)
 
-            # Mandatory sensor cooldown and buffer flush delay
             if i < frame_count - 1 and not self._stop_event.is_set():
-                logger.debug("Sensor cooldown delay: %.1f seconds", effective_delay)
-                # Sleep in increments of 0.2s so abort is responsive
                 elapsed = 0.0
                 while elapsed < effective_delay and not self._stop_event.is_set():
-                    step = min(0.2, effective_delay - elapsed)
+                    step = min(0.15, effective_delay - elapsed)
                     time.sleep(step)
                     elapsed += step
 
         self._is_running = False
         logger.info("Exposure sequence completed.")
+        if self.on_sequence_finished:
+            try:
+                self.on_sequence_finished()
+            except Exception as err:
+                logger.debug("Sequence finished callback failed: %s", err)
 
     def start_sequence(
         self,
@@ -288,18 +265,7 @@ class CameraIntervalometer:
         iso: Optional[Any] = None,
         bulb_mode: bool = False,
     ) -> bool:
-        """Spawns background exposure sequence thread.
-
-        Args:
-            exposure_seconds: Sub-exposure length in seconds.
-            frame_count: Total number of frames to capture.
-            delay_seconds: Pause between exposures for sensor cooldown (minimum 2s).
-            iso: Optional camera ISO sensitivity setting (e.g. 800, 1600).
-            bulb_mode: If True, forces bulb shutter actuation.
-
-        Returns:
-            True if sequence launched, False if already running or not connected.
-        """
+        """Spawns background exposure sequence thread."""
         if self._is_running:
             logger.warning("Cannot start sequence: already running.")
             return False

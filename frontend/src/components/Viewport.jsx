@@ -1,180 +1,193 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { 
-  Crosshair, 
-  ZoomIn, 
-  ZoomOut, 
-  Maximize2, 
-  X, 
-  UploadCloud, 
-  Camera, 
-  Video, 
-  CheckCircle2, 
-  Loader2 
+import {
+  Camera,
+  CheckCircle2,
+  Columns2,
+  Compass,
+  Crosshair,
+  FolderOpen,
+  Grid3X3,
+  Loader2,
+  Maximize2,
+  Smartphone,
+  UploadCloud,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
-export default function Viewport({ 
-  previewUrl, 
-  telemetry, 
-  isCrimson, 
-  revealDeepSky, 
-  clearCityGlow,
-  backendUrl 
+export default function Viewport({
+  previewUrl,
+  telemetry,
+  isCrimson,
+  gradingOpen,
+  onUploadFiles,
+  onOpenPhoneCamera,
+  onToggleFolderWatch,
+  onOpenSkyMap,
+  onOpenConnections,
+  beforeAfter,
+  starPsf,
+  loadingPsf,
+  onInspectStar,
+  onClearStarPsf,
+  referencePreviewUrl,
+  onRequestReferencePreview,
 }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const imageRef = useRef(null);
+  const refImageRef = useRef(null);
   const fileInputRef = useRef(null);
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
-  const captureIntervalRef = useRef(null);
+  const loupeCanvasRef = useRef(null);
 
   // Transform state for pan & zoom
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
+  const pointerDownPosRef = useRef({ x: 0, y: 0 });
+  const dragMovedRef = useRef(false);
   const pinchStartRef = useRef(null);
   const lastTapRef = useRef(0);
   const hasInitiallyFittedRef = useRef(false);
 
-  // Star targeting reticle & inset focus loupe
+  // Star targeting reticle & 8x loupe
   const [targetPoint, setTargetPoint] = useState(null);
   const [showLoupe, setShowLoupe] = useState(false);
-  const loupeCanvasRef = useRef(null);
+
+  // Split-Wipe & 3x3 Optical Tilt Grid overlays
+  const [splitActive, setSplitActive] = useState(false);
+  const [splitPct, setSplitPct] = useState(50);
+  const [showTiltGrid, setShowTiltGrid] = useState(false);
+  const effectiveSplit = splitActive || Boolean(beforeAfter);
 
   // Drag & Drop & Upload State
   const [isDragOver, setIsDragOver] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState(null); // { text, progress, type: 'info' | 'success' | 'error' }
+  const [uploadStatus, setUploadStatus] = useState(null);
 
-  // In-Browser Live Device / Phone Camera State
-  const [isDeviceCamActive, setIsDeviceCamActive] = useState(false);
-
+  const stackCount = telemetry?.stackCount ?? 0;
   const fwhm = telemetry?.fwhm ?? 0;
-  const isSharp = fwhm > 0 && fwhm <= 2.5;
+  const zoneFwhm = telemetry?.zoneFwhm || null;
+  const activePsfFwhm = starPsf?.fwhm > 0 ? starPsf.fwhm : fwhm;
+  const isSharp = activePsfFwhm > 0 && activePsfFwhm <= 3.2;
 
-  // Fit image to screen bounds
   const fitToScreen = useCallback((img = imageRef.current) => {
     const canvas = canvasRef.current;
     if (!canvas || !img || !img.width || !img.height) return;
 
     const scaleX = canvas.width / img.width;
     const scaleY = canvas.height / img.height;
-    const scale = Math.min(scaleX, scaleY) * 0.95;
+    const scale = Math.min(scaleX, scaleY) * 0.9;
 
     const x = (canvas.width - img.width * scale) / 2;
     const y = (canvas.height - img.height * scale) / 2;
-
     setTransform({ scale, x, y });
   }, []);
 
-  // Cosmic empty state
+  // Request single-sub reference preview over WebSocket/HTTP when split mode toggles on
+  useEffect(() => {
+    if (!effectiveSplit || stackCount < 1) {
+      refImageRef.current = null;
+      return;
+    }
+    if (onRequestReferencePreview) {
+      onRequestReferencePreview();
+    }
+  }, [effectiveSplit, stackCount, onRequestReferencePreview]);
+
+  useEffect(() => {
+    if (!referencePreviewUrl) {
+      refImageRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      refImageRef.current = img;
+    };
+    img.src = referencePreviewUrl;
+  }, [referencePreviewUrl]);
+
   const renderStarFieldPlaceholder = useCallback((ctx, w, h, crimson) => {
-    ctx.fillStyle = crimson ? '#0a0000' : '#030712';
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, w, h);
 
-    // Draw faint celestial coordinate lines
-    ctx.strokeStyle = crimson ? 'rgba(239, 68, 68, 0.08)' : 'rgba(255, 255, 255, 0.05)';
+    ctx.strokeStyle = crimson ? 'rgba(217, 56, 41, 0.22)' : 'rgba(255, 255, 255, 0.1)';
     ctx.lineWidth = 1;
-    const step = 80;
-    for (let x = 0; x < w; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-    for (let y = 0; y < h; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-
-    // Draw subtle guide crosshairs at center
-    ctx.strokeStyle = crimson ? 'rgba(239, 68, 68, 0.25)' : 'rgba(255, 255, 255, 0.2)';
     ctx.beginPath();
-    ctx.arc(w / 2, h / 2, 40, 0, Math.PI * 2);
+    ctx.arc(w / 2, h / 2, 46, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(w / 2 - 60, h / 2);
-    ctx.lineTo(w / 2 + 60, h / 2);
-    ctx.moveTo(w / 2, h / 2 - 60);
-    ctx.lineTo(w / 2, h / 2 + 60);
+    ctx.moveTo(w / 2 - 68, h / 2);
+    ctx.lineTo(w / 2 - 22, h / 2);
+    ctx.moveTo(w / 2 + 22, h / 2);
+    ctx.lineTo(w / 2 + 68, h / 2);
+    ctx.moveTo(w / 2, h / 2 - 68);
+    ctx.lineTo(w / 2, h / 2 - 22);
+    ctx.moveTo(w / 2, h / 2 + 22);
+    ctx.lineTo(w / 2, h / 2 + 68);
     ctx.stroke();
   }, []);
 
-  // Render Apple targeting brackets around star
   const renderReticle = useCallback((ctx, x, y, crimson) => {
-    const size = 24;
-    const arm = 8;
-    ctx.strokeStyle = crimson ? '#ef4444' : '#10b981';
-    ctx.lineWidth = 2;
-    ctx.shadowColor = crimson ? 'rgba(239, 68, 68, 0.6)' : 'rgba(16, 185, 129, 0.6)';
-    ctx.shadowBlur = 6;
+    const size = 20;
+    const arm = 7;
+    ctx.strokeStyle = crimson ? '#ef4444' : '#E5A93C';
+    ctx.lineWidth = 1.8;
 
-    // Top-left
     ctx.beginPath();
     ctx.moveTo(x - size, y - size + arm);
     ctx.lineTo(x - size, y - size);
     ctx.lineTo(x - size + arm, y - size);
-    ctx.stroke();
 
-    // Top-right
-    ctx.beginPath();
     ctx.moveTo(x + size - arm, y - size);
     ctx.lineTo(x + size, y - size);
     ctx.lineTo(x + size, y - size + arm);
-    ctx.stroke();
 
-    // Bottom-left
-    ctx.beginPath();
     ctx.moveTo(x - size, y + size - arm);
     ctx.lineTo(x - size, y + size);
     ctx.lineTo(x - size + arm, y + size);
-    ctx.stroke();
 
-    // Bottom-right
-    ctx.beginPath();
     ctx.moveTo(x + size - arm, y + size);
     ctx.lineTo(x + size, y + size);
     ctx.lineTo(x + size, y + size - arm);
     ctx.stroke();
 
-    // Center focal point
     ctx.beginPath();
-    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
-    ctx.fillStyle = crimson ? '#ef4444' : '#10b981';
+    ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = crimson ? '#ef4444' : '#E5A93C';
     ctx.fill();
-
-    ctx.shadowBlur = 0;
   }, []);
 
-  // Render 6x Magnification Loupe Inset
-  const renderLoupe = useCallback((img, x, y) => {
-    const loupe = loupeCanvasRef.current;
-    if (!loupe) return;
-    const lCtx = loupe.getContext('2d');
-    if (!lCtx) return;
+  const renderLoupe = useCallback(
+    (img, x, y) => {
+      const loupe = loupeCanvasRef.current;
+      if (!loupe) return;
+      const lCtx = loupe.getContext('2d');
+      if (!lCtx) return;
 
-    const cropSize = 36;
-    const sx = Math.max(0, Math.min(img.width - cropSize, x - cropSize / 2));
-    const sy = Math.max(0, Math.min(img.height - cropSize, y - cropSize / 2));
+      const cropSize = 28; // 8x zoom across 112px loupe
+      const sx = Math.max(0, Math.min(img.width - cropSize, x - cropSize / 2));
+      const sy = Math.max(0, Math.min(img.height - cropSize, y - cropSize / 2));
 
-    lCtx.imageSmoothingEnabled = false;
-    lCtx.clearRect(0, 0, loupe.width, loupe.height);
-    lCtx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, loupe.width, loupe.height);
+      lCtx.imageSmoothingEnabled = false;
+      lCtx.clearRect(0, 0, loupe.width, loupe.height);
+      lCtx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, loupe.width, loupe.height);
 
-    lCtx.strokeStyle = isCrimson ? 'rgba(239, 68, 68, 0.4)' : 'rgba(16, 185, 129, 0.4)';
-    lCtx.lineWidth = 1;
-    lCtx.beginPath();
-    lCtx.moveTo(loupe.width / 2, 0);
-    lCtx.lineTo(loupe.width / 2, loupe.height);
-    lCtx.moveTo(0, loupe.height / 2);
-    lCtx.lineTo(loupe.width, loupe.height / 2);
-    lCtx.stroke();
-  }, [isCrimson]);
+      lCtx.strokeStyle = isCrimson ? 'rgba(239, 68, 68, 0.45)' : 'rgba(229, 169, 60, 0.45)';
+      lCtx.lineWidth = 1;
+      lCtx.beginPath();
+      lCtx.moveTo(loupe.width / 2, 0);
+      lCtx.lineTo(loupe.width / 2, loupe.height);
+      lCtx.moveTo(0, loupe.height / 2);
+      lCtx.lineTo(loupe.width, loupe.height / 2);
+      lCtx.stroke();
+    },
+    [isCrimson]
+  );
 
-  // Main canvas render function
   const renderCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -184,42 +197,85 @@ export default function Viewport({
     const width = canvas.width;
     const height = canvas.height;
 
-    // Clear background
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, width, height);
 
     const img = imageRef.current;
     if (!img) {
-      // Cosmic placeholder when waiting for first exposure
       renderStarFieldPlaceholder(ctx, width, height, isCrimson);
       return;
     }
 
     ctx.save();
-    // Apply pan & zoom transform
     ctx.translate(transform.x, transform.y);
     ctx.scale(transform.scale, transform.scale);
-
-    // Render astronomical preview with high quality smoothing
     ctx.imageSmoothingEnabled = transform.scale < 2.0;
+
+    // Draw live Neural Master Stack
     ctx.drawImage(img, 0, 0, img.width, img.height);
 
-    // If star reticle is targeted, render Apple-style targeting brackets on image
+    // Optional Split-Wipe Reference Single-Sub Overlay on Left Side
+    if (effectiveSplit && refImageRef.current) {
+      const refImg = refImageRef.current;
+      const splitX = (splitPct / 100) * img.width;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, splitX, img.height);
+      ctx.clip();
+      ctx.drawImage(refImg, 0, 0, img.width, img.height);
+      ctx.restore();
+
+      ctx.strokeStyle = isCrimson ? '#ef4444' : '#E5A93C';
+      ctx.lineWidth = 1.5 / Math.max(0.2, transform.scale);
+      ctx.beginPath();
+      ctx.moveTo(splitX, 0);
+      ctx.lineTo(splitX, img.height);
+      ctx.stroke();
+    }
+
+    // Optional 3x3 Optical Tilt / Aberration FWHM Zone Grid
+    if (showTiltGrid && zoneFwhm && zoneFwhm.length === 3) {
+      const cw = img.width / 3;
+      const ch = img.height / 3;
+      ctx.strokeStyle = isCrimson ? 'rgba(239,68,68,0.45)' : 'rgba(56,178,172,0.5)';
+      ctx.lineWidth = 1 / Math.max(0.2, transform.scale);
+      for (let i = 1; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * cw, 0);
+        ctx.lineTo(i * cw, img.height);
+        ctx.moveTo(0, i * ch);
+        ctx.lineTo(img.width, i * ch);
+        ctx.stroke();
+      }
+      const fontSize = Math.max(10, Math.round(13 / Math.max(0.35, transform.scale)));
+      ctx.font = `${fontSize}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = isCrimson ? '#fca5a5' : '#38B2AC';
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+          const val = zoneFwhm[r]?.[c] ?? 0;
+          ctx.fillText(`${val.toFixed(2)}px`, c * cw + 12, r * ch + 22);
+        }
+      }
+    }
+
     if (targetPoint) {
       renderReticle(ctx, targetPoint.imgX, targetPoint.imgY, isCrimson);
     }
 
     ctx.restore();
 
-    // Render Loupe if active
     if (targetPoint && showLoupe && img) {
       renderLoupe(img, targetPoint.imgX, targetPoint.imgY);
     }
-  }, [transform, targetPoint, showLoupe, isCrimson, renderStarFieldPlaceholder, renderReticle, renderLoupe]);
+  }, [transform, targetPoint, showLoupe, isCrimson, effectiveSplit, splitPct, showTiltGrid, zoneFwhm, renderStarFieldPlaceholder, renderReticle, renderLoupe]);
 
-  // Load preview image when previewUrl updates
   useEffect(() => {
-    if (!previewUrl) return;
+    if (!previewUrl) {
+      imageRef.current = null;
+      hasInitiallyFittedRef.current = false;
+      renderCanvas();
+      return;
+    }
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -235,34 +291,28 @@ export default function Viewport({
     img.src = previewUrl;
   }, [previewUrl, fitToScreen, renderCanvas]);
 
-  // Resize canvas to fill container
   useEffect(() => {
     const handleResize = () => {
       const container = containerRef.current;
       const canvas = canvasRef.current;
       if (!container || !canvas) return;
-
       canvas.width = container.clientWidth;
       canvas.height = container.clientHeight;
-
       if (imageRef.current) {
         fitToScreen(imageRef.current);
       } else {
         renderCanvas();
       }
     };
-
     handleResize();
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [renderCanvas, fitToScreen]);
 
-  // Re-render when transform changes
   useEffect(() => {
     renderCanvas();
   }, [renderCanvas]);
 
-  // Mouse wheel zoom
   const handleWheel = (e) => {
     e.preventDefault();
     const canvas = canvasRef.current;
@@ -272,31 +322,31 @@ export default function Viewport({
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
 
-    const zoomFactor = e.deltaY < 0 ? 1.15 : 0.85;
-    const newScale = Math.max(0.1, Math.min(transform.scale * zoomFactor, 25));
-
+    const zoomFactor = e.deltaY < 0 ? 1.16 : 0.86;
+    const newScale = Math.max(0.1, Math.min(transform.scale * zoomFactor, 32));
     const newX = mouseX - (mouseX - transform.x) * (newScale / transform.scale);
     const newY = mouseY - (mouseY - transform.y) * (newScale / transform.scale);
-
     setTransform({ scale: newScale, x: newX, y: newY });
   };
 
-  // Mouse drag pan
   const handleMouseDown = (e) => {
     if (e.button !== 0) return;
     setIsDragging(true);
-    dragStartRef.current = {
-      x: e.clientX - transform.x,
-      y: e.clientY - transform.y
-    };
+    dragMovedRef.current = false;
+    pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+    dragStartRef.current = { x: e.clientX - transform.x, y: e.clientY - transform.y };
   };
 
   const handleMouseMove = (e) => {
     if (!isDragging) return;
-    setTransform(prev => ({
+    if (Math.hypot(e.clientX - pointerDownPosRef.current.x, e.clientY - pointerDownPosRef.current.y) > 4) {
+      dragMovedRef.current = true;
+    }
+    if (!dragMovedRef.current) return;
+    setTransform((prev) => ({
       ...prev,
       x: e.clientX - dragStartRef.current.x,
-      y: e.clientY - dragStartRef.current.y
+      y: e.clientY - dragStartRef.current.y,
     }));
   };
 
@@ -304,8 +354,8 @@ export default function Viewport({
     setIsDragging(false);
   };
 
-  // Canvas Click: Drop star targeting reticle
   const handleCanvasClick = (e) => {
+    if (dragMovedRef.current) return;
     const canvas = canvasRef.current;
     const img = imageRef.current;
     if (!canvas || !img) return;
@@ -314,77 +364,69 @@ export default function Viewport({
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
 
-    // Convert canvas click to image coordinates
     const imgX = (clickX - transform.x) / transform.scale;
     const imgY = (clickY - transform.y) / transform.scale;
 
-    // Verify click is within image boundaries
     if (imgX >= 0 && imgX <= img.width && imgY >= 0 && imgY <= img.height) {
-      setTargetPoint({
-        imgX: Math.round(imgX),
-        imgY: Math.round(imgY),
-        normX: (imgX / img.width).toFixed(3),
-        normY: (imgY / img.height).toFixed(3)
-      });
+      const ix = Math.round(imgX);
+      const iy = Math.round(imgY);
+      setTargetPoint({ imgX: ix, imgY: iy });
       setShowLoupe(true);
       soundEngine.playClick();
+      if (onInspectStar) {
+        onInspectStar(ix, iy);
+      }
     }
   };
 
-  // Double Click / Double Tap: Recenter and fit
   const handleDoubleClick = () => {
     fitToScreen();
     soundEngine.playClick();
   };
 
-  // Touch Handlers for Mobile Gestures
   const handleTouchStart = (e) => {
     if (e.touches.length === 1) {
       const now = Date.now();
-      if (now - lastTapRef.current < 300) {
-        handleDoubleClick();
-      }
+      if (now - lastTapRef.current < 300) handleDoubleClick();
       lastTapRef.current = now;
-
       setIsDragging(true);
-      dragStartRef.current = {
-        x: e.touches[0].clientX - transform.x,
-        y: e.touches[0].clientY - transform.y
-      };
+      dragMovedRef.current = false;
+      pointerDownPosRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      dragStartRef.current = { x: e.touches[0].clientX - transform.x, y: e.touches[0].clientY - transform.y };
     } else if (e.touches.length === 2) {
       setIsDragging(false);
-      const touch1 = e.touches[0];
-      const touch2 = e.touches[1];
-      const dist = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
+      const [t1, t2] = e.touches;
       pinchStartRef.current = {
-        dist,
+        dist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
         scale: transform.scale,
-        center: {
-          x: (touch1.clientX + touch2.clientX) / 2,
-          y: (touch1.clientY + touch2.clientY) / 2
-        }
+        center: { x: (t1.clientX + t2.clientX) / 2, y: (t1.clientY + t2.clientY) / 2 },
       };
     }
   };
 
   const handleTouchMove = (e) => {
     if (e.touches.length === 1 && isDragging) {
-      setTransform(prev => ({
+      if (
+        Math.hypot(
+          e.touches[0].clientX - pointerDownPosRef.current.x,
+          e.touches[0].clientY - pointerDownPosRef.current.y
+        ) > 4
+      ) {
+        dragMovedRef.current = true;
+      }
+      if (!dragMovedRef.current) return;
+      setTransform((prev) => ({
         ...prev,
         x: e.touches[0].clientX - dragStartRef.current.x,
-        y: e.touches[0].clientY - dragStartRef.current.y
+        y: e.touches[0].clientY - dragStartRef.current.y,
       }));
     } else if (e.touches.length === 2 && pinchStartRef.current) {
-      const touch1 = e.touches[0];
-      const touch2 = e.touches[1];
-      const dist = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
-      const scaleFactor = dist / pinchStartRef.current.dist;
-      const newScale = Math.max(0.1, Math.min(pinchStartRef.current.scale * scaleFactor, 25));
-
-      const center = pinchStartRef.current.center;
-      const newX = center.x - (center.x - transform.x) * (newScale / transform.scale);
-      const newY = center.y - (center.y - transform.y) * (newScale / transform.scale);
-
+      const [t1, t2] = e.touches;
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const newScale = Math.max(0.1, Math.min(pinchStartRef.current.scale * (dist / pinchStartRef.current.dist), 32));
+      const c = pinchStartRef.current.center;
+      const newX = c.x - (c.x - transform.x) * (newScale / transform.scale);
+      const newY = c.y - (c.y - transform.y) * (newScale / transform.scale);
       setTransform({ scale: newScale, x: newX, y: newY });
     }
   };
@@ -394,171 +436,76 @@ export default function Viewport({
     pinchStartRef.current = null;
   };
 
-  // =========================================================================
-  // REAL ASTROPHOTOGRAPHY FILE UPLOAD & DRAG-AND-DROP INGESTION
-  // =========================================================================
-
   const handleFiles = async (files) => {
     if (!files || !files.length) return;
     const validFiles = Array.from(files);
-    
+
     setUploadStatus({
-      text: `Ingesting ${validFiles.length} sub-exposure(s) into Welford Stacker...`,
+      text: `Ingesting ${validFiles.length} sub-exposure(s) into West-Welford Stacker...`,
       progress: 0,
-      type: 'info'
+      type: 'info',
     });
 
     let successCount = 0;
-    for (let i = 0; i < validFiles.length; i++) {
-      const file = validFiles[i];
-      const formData = new FormData();
-      formData.append('file', file);
-
-      try {
-        const res = await fetch(`${backendUrl || ''}/api/upload`, {
-          method: 'POST',
-          body: formData,
+    if (onUploadFiles) {
+      successCount = await onUploadFiles(validFiles, (idx, fname) => {
+        setUploadStatus({
+          text: `Stacking ${idx + 1}/${validFiles.length}: ${fname}`,
+          progress: Math.round(((idx + 1) / validFiles.length) * 100),
+          type: 'info',
         });
-        if (res.ok) {
-          successCount++;
-        }
-      } catch (err) {
-        console.error('File upload error:', err);
-      }
-
-      setUploadStatus({
-        text: `Stacking ${i + 1}/${validFiles.length}: ${file.name}`,
-        progress: Math.round(((i + 1) / validFiles.length) * 100),
-        type: 'info'
       });
     }
 
     setUploadStatus({
-      text: `Successfully stacked ${successCount} sub-exposure(s)!`,
+      text: `Stacked ${successCount}/${validFiles.length} sub-exposure(s)`,
       progress: 100,
-      type: 'success'
+      type: 'success',
     });
-
-    setTimeout(() => {
-      setUploadStatus(null);
-    }, 3500);
+    setTimeout(() => setUploadStatus(null), 3200);
   };
 
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setIsDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      soundEngine.playClick();
-      handleFiles(e.dataTransfer.files);
-    }
+  // Build radial flux vs Gaussian curve SVG path for PSF inspector
+  const buildPsfPaths = () => {
+    const radial = starPsf?.radialProfile || [];
+    const gauss = starPsf?.gaussianFit || [];
+    if (!radial.length) return { measPath: '', fitPath: '' };
+    const w = 180;
+    const h = 48;
+    const toPath = (arr) =>
+      arr
+        .map((v, idx) => {
+          const px = (idx / Math.max(1, arr.length - 1)) * w;
+          const py = h - Math.max(0, Math.min(1.1, v)) * (h - 6);
+          return `${idx === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
+        })
+        .join(' ');
+    return { measPath: toPath(radial), fitPath: toPath(gauss) };
   };
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    setIsDragOver(true);
-  };
-
-  const handleDragLeave = (e) => {
-    e.preventDefault();
-    setIsDragOver(false);
-  };
-
-  // =========================================================================
-  // BROWSER / PHONE REAR CAMERA LIVE CAPTURE
-  // =========================================================================
-
-  const toggleDeviceCamera = async () => {
-    if (isDeviceCamActive) {
-      // Stop live camera
-      if (captureIntervalRef.current) {
-        clearInterval(captureIntervalRef.current);
-        captureIntervalRef.current = null;
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-        streamRef.current = null;
-      }
-      setIsDeviceCamActive(false);
-      soundEngine.playClick();
-      return;
-    }
-
-    // Start live camera
-    try {
-      soundEngine.playClick();
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' }, // Back camera for pointing at the sky
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
-        }
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-      }
-      setIsDeviceCamActive(true);
-
-      // Start capture loop: grabs frame every 3s and sends to /api/upload
-      captureIntervalRef.current = setInterval(() => {
-        captureAndUploadVideoFrame();
-      }, 3000);
-
-    } catch (err) {
-      console.error('Camera access denied or unavailable:', err);
-      alert('Camera access denied. Please grant camera permission in your browser settings.');
-    }
-  };
-
-  const captureAndUploadVideoFrame = () => {
-    const video = videoRef.current;
-    if (!video || video.readyState < 2) return;
-
-    const offscreen = document.createElement('canvas');
-    offscreen.width = video.videoWidth || 1280;
-    offscreen.height = video.videoHeight || 720;
-    const ctx = offscreen.getContext('2d');
-    ctx.drawImage(video, 0, 0, offscreen.width, offscreen.height);
-
-    offscreen.toBlob(async (blob) => {
-      if (!blob) return;
-      const file = new File([blob], `phone_camera_${Date.now()}.jpg`, { type: 'image/jpeg' });
-      const formData = new FormData();
-      formData.append('file', file);
-      try {
-        await fetch(`${backendUrl || ''}/api/upload`, {
-          method: 'POST',
-          body: formData,
-        });
-      } catch (err) {
-        console.error('Failed to upload camera frame:', err);
-      }
-    }, 'image/jpeg', 0.95);
-  };
-
-  // Clean up camera on unmount
-  useEffect(() => {
-    return () => {
-      if (captureIntervalRef.current) clearInterval(captureIntervalRef.current);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-      }
-    };
-  }, []);
+  const psfPaths = buildPsfPaths();
 
   return (
-    <div 
+    <div
       ref={containerRef}
-      onDrop={handleDrop}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragOver(false);
+        if (e.dataTransfer.files?.length) {
+          soundEngine.playClick();
+          handleFiles(e.dataTransfer.files);
+        }
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        e.preventDefault();
+        setIsDragOver(false);
+      }}
       className="relative w-full h-full overflow-hidden bg-black select-none cursor-crosshair"
     >
-      {/* Hidden offscreen video for camera streaming */}
-      <video ref={videoRef} playsInline muted className="hidden" />
-
-      {/* Hidden File Input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -568,7 +515,6 @@ export default function Viewport({
         className="hidden"
       />
 
-      {/* Primary Astronomical Hardware Viewport Canvas */}
       <canvas
         ref={canvasRef}
         onWheel={handleWheel}
@@ -583,142 +529,252 @@ export default function Viewport({
         className="w-full h-full block"
       />
 
+      {/* Empty-State Real Capture & Stacking Launch Overlay */}
+      {stackCount === 0 && !previewUrl && !isDragOver && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center p-4 pointer-events-none">
+          <div className="pointer-events-auto max-w-lg w-full instrument-panel rounded-2xl p-6 text-center space-y-5 shadow-2xl">
+            <div className="space-y-1.5">
+              <div className="label-micro opacity-55">OBSERVATORY VIEWPORT READY</div>
+              <h2 className="font-serif-display text-2xl sm:text-3xl">
+                Connect a camera, watch a capture folder, or drop subframes.
+              </h2>
+              <p className="text-xs opacity-65">
+                Supports Phone Camera, USB DSLR/ZWO via Bridge, N.I.N.A./ASIAIR folders, FITS, CR2/CR3, NEF, ARW, DNG & TIFF.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                id="empty-phone-camera-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onOpenPhoneCamera) onOpenPhoneCamera();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <span>Phone Camera</span>
+              </button>
+
+              <button
+                id="empty-folder-watch-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onToggleFolderWatch) onToggleFolderWatch();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#38B2AC]" />
+                <span>Watch Folder</span>
+              </button>
+
+              <button
+                id="empty-skymap-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onOpenSkyMap) onOpenSkyMap();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <Compass className="w-3.5 h-3.5 text-[#38B2AC]" />
+                <span>Sky Map</span>
+              </button>
+
+              <button
+                id="empty-pair-qr-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  if (onOpenConnections) onOpenConnections();
+                }}
+                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <span>Pair Phone / Mount</span>
+              </button>
+            </div>
+
+            <button
+              id="empty-upload-btn"
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                fileInputRef.current?.click();
+              }}
+              className={`w-full h-11 rounded-full text-xs font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-2 transition-all active:scale-95 ${
+                isCrimson ? 'bg-red-600 text-black' : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+              }`}
+            >
+              <UploadCloud className="w-4 h-4" />
+              <span>Select Photos, RAW, or FITS Files</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Drag & Drop Visual Drop Zone Overlay */}
       {isDragOver && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/85 border-4 border-dashed border-red-500 backdrop-blur-md animate-pulse">
-          <UploadCloud className="w-16 h-16 text-red-400 mb-4" />
-          <h2 className="text-xl font-bold tracking-tight text-white mb-1">
-            Drop Real Sub-Exposures to Stack
-          </h2>
-          <p className="text-xs text-slate-400 font-mono">
-            Accepts FITS, DSLR RAW (.CR2, .NEF, .ARW), Linear DNG, 16-bit TIFF, JPEG
-          </p>
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/85 border-2 border-dashed border-[#E5A93C] backdrop-blur-md">
+          <UploadCloud className="w-14 h-14 text-[#E5A93C] mb-3" />
+          <h2 className="font-serif-display text-2xl mb-1">Drop Sub-Exposures to Stack</h2>
+          <p className="font-instrument text-xs opacity-70">FITS · CR2/CR3 · NEF · ARW · DNG · 16-BIT TIFF · PNG</p>
         </div>
       )}
 
       {/* Upload Progress Banner */}
       {uploadStatus && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-5 py-2.5 rounded-full border shadow-2xl backdrop-blur-2xl flex items-center gap-3 bg-slate-950/90 border-white/20 text-white animate-scale-in">
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full border instrument-panel flex items-center gap-3 text-xs">
           {uploadStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
           ) : (
-            <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
+            <Loader2 className="w-4 h-4 text-[#E5A93C] animate-spin" />
           )}
-          <span className="text-xs font-medium font-mono">{uploadStatus.text}</span>
-          <span className="text-[11px] font-bold text-amber-400">{uploadStatus.progress}%</span>
+          <span className="font-instrument">{uploadStatus.text}</span>
+          <span className="font-instrument font-semibold text-[#E5A93C]">{uploadStatus.progress}%</span>
+        </div>
+      )}
+
+      {/* Split-Wipe Divider Slider Bar when active */}
+      {effectiveSplit && stackCount >= 1 && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full instrument-panel flex items-center gap-3 text-[11px] font-instrument">
+          <span className="opacity-65">SUB #1</span>
+          <input
+            id="viewport-split-slider"
+            type="range"
+            min="5"
+            max="95"
+            value={splitPct}
+            onChange={(e) => setSplitPct(Number(e.target.value))}
+            className="precision-slider w-32"
+          />
+          <span className={isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}>MASTER ({stackCount})</span>
         </div>
       )}
 
       {/* Floating Viewport Quick Controls (Top-Right) */}
-      <div className="absolute top-20 right-4 z-30 flex flex-col gap-2">
-        {/* Recenter & Fit to Screen */}
+      <div
+        className={`absolute top-20 z-30 flex-col gap-2 transition-all duration-300 ${
+          gradingOpen ? 'hidden md:flex md:right-[25.5rem]' : 'flex right-4'
+        }`}
+      >
         <button
+          id="viewport-fit-screen"
           type="button"
           onClick={() => {
             soundEngine.playClick();
             fitToScreen();
           }}
-          className={`p-3 rounded-full border backdrop-blur-xl transition-all duration-200 active:scale-90 ${
-            isCrimson 
-              ? 'bg-black/80 border-red-900/40 text-red-500 hover:border-red-600' 
-              : 'bg-slate-950/70 border-white/10 text-slate-200 hover:border-white/30'
-          }`}
+          className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
           title="Fit & Center Screen"
         >
           <Maximize2 className="w-4 h-4" />
         </button>
 
-        {/* Zoom In */}
         <button
+          id="viewport-zoom-in"
           type="button"
           onClick={() => {
-            const newScale = Math.min(transform.scale * 1.4, 25);
-            setTransform(prev => ({ ...prev, scale: newScale }));
+            setTransform((prev) => ({ ...prev, scale: Math.min(prev.scale * 1.4, 32) }));
             soundEngine.playClick();
           }}
-          className={`p-3 rounded-full border backdrop-blur-xl transition-all duration-200 active:scale-90 ${
-            isCrimson 
-              ? 'bg-black/80 border-red-900/40 text-red-500 hover:border-red-600' 
-              : 'bg-slate-950/70 border-white/10 text-slate-200 hover:border-white/30'
-          }`}
+          className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
           title="Zoom In"
         >
           <ZoomIn className="w-4 h-4" />
         </button>
 
-        {/* Zoom Out */}
         <button
+          id="viewport-zoom-out"
           type="button"
           onClick={() => {
-            const newScale = Math.max(transform.scale * 0.7, 0.1);
-            setTransform(prev => ({ ...prev, scale: newScale }));
+            setTransform((prev) => ({ ...prev, scale: Math.max(prev.scale * 0.7, 0.1) }));
             soundEngine.playClick();
           }}
-          className={`p-3 rounded-full border backdrop-blur-xl transition-all duration-200 active:scale-90 ${
-            isCrimson 
-              ? 'bg-black/80 border-red-900/40 text-red-500 hover:border-red-600' 
-              : 'bg-slate-950/70 border-white/10 text-slate-200 hover:border-white/30'
-          }`}
+          className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
           title="Zoom Out"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
 
-        {/* Upload Real Astrophotography Files Button */}
         <button
+          id="viewport-toggle-split"
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setSplitActive((v) => !v);
+          }}
+          disabled={stackCount < 1}
+          className={`p-2.5 rounded-full border transition-all active:scale-90 disabled:opacity-35 ${
+            splitActive
+              ? isCrimson
+                ? 'bg-red-600 text-black border-red-500'
+                : 'bg-[#E5A93C] text-black border-[#E5A93C]'
+              : 'instrument-panel hover:border-white/25'
+          }`}
+          title="Split Wipe: Frame #1 vs Neural Master"
+        >
+          <Columns2 className="w-4 h-4" />
+        </button>
+
+        <button
+          id="viewport-toggle-grid"
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setShowTiltGrid((v) => !v);
+          }}
+          disabled={stackCount < 1}
+          className={`p-2.5 rounded-full border transition-all active:scale-90 disabled:opacity-35 ${
+            showTiltGrid
+              ? isCrimson
+                ? 'bg-red-600 text-black border-red-500'
+                : 'bg-[#38B2AC] text-black border-[#38B2AC]'
+              : 'instrument-panel hover:border-white/25'
+          }`}
+          title="3x3 Optical Tilt / FWHM Sensor Grid"
+        >
+          <Grid3X3 className="w-4 h-4" />
+        </button>
+
+        <button
+          id="viewport-upload-btn"
           type="button"
           onClick={() => {
             soundEngine.playClick();
             fileInputRef.current?.click();
           }}
-          className={`p-3 rounded-full border backdrop-blur-xl transition-all duration-200 active:scale-90 ${
-            isCrimson 
-              ? 'bg-red-950/60 border-red-700/60 text-red-300 hover:border-red-500' 
-              : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+          className={`p-2.5 rounded-full border transition-all active:scale-90 ${
+            isCrimson
+              ? 'bg-red-950/60 border-red-700/60 text-red-300'
+              : 'bg-[#E5A93C]/15 border-[#E5A93C]/40 text-[#E5A93C] hover:bg-[#E5A93C]/25'
           }`}
           title="Upload RAW / FITS / TIFF Sub-Exposures"
         >
           <UploadCloud className="w-4 h-4" />
         </button>
-
-        {/* In-Browser Phone / Device Camera Live Stream */}
-        <button
-          type="button"
-          onClick={toggleDeviceCamera}
-          className={`p-3 rounded-full border backdrop-blur-xl transition-all duration-200 active:scale-90 ${
-            isDeviceCamActive
-              ? 'bg-red-600 border-red-500 text-white animate-pulse'
-              : (isCrimson 
-                  ? 'bg-black/80 border-red-900/40 text-red-500 hover:border-red-600' 
-                  : 'bg-slate-950/70 border-white/10 text-slate-200 hover:border-white/30')
-          }`}
-          title={isDeviceCamActive ? "Stop Device Camera" : "Use Phone / Device Camera Lens"}
-        >
-          {isDeviceCamActive ? <Video className="w-4 h-4" /> : <Camera className="w-4 h-4" />}
-        </button>
       </div>
 
-      {/* Interactive Focus Loupe & Circular Sharpness Gauge */}
+      {/* Interactive Backend-Powered 8x Star PSF Inspector */}
       {targetPoint && showLoupe && (
-        <div 
-          className={`absolute bottom-28 left-4 z-40 p-4 rounded-3xl border shadow-2xl backdrop-blur-2xl animate-scale-in flex flex-col gap-3 ${
-            isCrimson 
-              ? 'bg-black/95 border-red-700/60 text-red-500' 
-              : 'bg-slate-950/90 border-white/15 text-slate-100'
+        <div
+          className={`absolute bottom-24 left-4 z-40 p-4 rounded-2xl border shadow-2xl flex flex-col gap-3 max-w-xs ${
+            isCrimson ? 'bg-black/95 border-red-700/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
           }`}
         >
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-1.5">
-              <Crosshair className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-emerald-400'}`} />
-              <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">
-                Star Focus Reticle (6x)
-              </span>
+              <Crosshair className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+              <span className="label-micro font-semibold">STAR PSF INSPECTOR (8X)</span>
             </div>
             <button
               type="button"
               onClick={() => {
                 setShowLoupe(false);
                 setTargetPoint(null);
+                if (onClearStarPsf) onClearStarPsf();
                 soundEngine.playClick();
               }}
               className="p-1 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100"
@@ -727,84 +783,54 @@ export default function Viewport({
             </button>
           </div>
 
-          <div className="flex items-center gap-4">
-            {/* 6x Pixel Zoom Canvas */}
-            <div className="relative w-28 h-28 rounded-2xl overflow-hidden border border-inherit/20 bg-black">
-              <canvas
-                ref={loupeCanvasRef}
-                width={112}
-                height={112}
-                className="w-full h-full block"
-              />
-              <div className="absolute bottom-1 right-1 text-[9px] font-mono px-1 rounded bg-black/60 opacity-60">
-                6X LOUPE
-              </div>
+          <div className="flex items-center gap-3.5">
+            <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-white/15 bg-black flex-shrink-0">
+              <canvas ref={loupeCanvasRef} width={112} height={112} className="w-full h-full block" />
             </div>
 
-            {/* Circular FWHM Sharpness Gauge */}
-            <div className="flex flex-col items-center justify-center gap-1">
-              <div className="relative w-20 h-20 flex items-center justify-center">
-                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                  <path
-                    className="text-white/10"
-                    strokeWidth="3.5"
-                    stroke="currentColor"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                  <path
-                    stroke={isSharp ? (isCrimson ? '#ef4444' : '#10b981') : '#f59e0b'}
-                    strokeDasharray={`${Math.max(10, Math.min(100, (4.5 - (fwhm || 2.2)) / 3.5 * 100))}, 100`}
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    fill="none"
-                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                  />
-                </svg>
-                <div className="absolute flex flex-col items-center justify-center font-mono">
-                  <span className={`text-sm font-bold ${
-                    isSharp ? (isCrimson ? 'text-red-400' : 'text-emerald-400') : 'text-amber-400'
-                  }`}>
-                    {fwhm > 0 ? fwhm.toFixed(1) : '2.1'}
-                  </span>
-                  <span className="text-[8px] opacity-60">PX FWHM</span>
-                </div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-instrument text-[10px]">
+              <div>
+                <span className="opacity-50 block">FWHM</span>
+                <span className={`text-xs font-bold ${isSharp ? 'text-[#38B2AC]' : 'text-[#E5A93C]'}`}>
+                  {loadingPsf ? '...' : `${(starPsf?.fwhm ?? fwhm ?? 0).toFixed(2)}px`}
+                </span>
               </div>
-
-              <span className={`text-[10px] font-medium ${
-                isSharp ? (isCrimson ? 'text-red-400' : 'text-emerald-400') : 'text-amber-400'
-              }`}>
-                {isSharp ? 'Pinpoint Focus' : 'Focus Drift'}
-              </span>
+              <div>
+                <span className="opacity-50 block">HFR</span>
+                <span className="text-xs font-bold">
+                  {starPsf?.hfr ? `${starPsf.hfr.toFixed(2)}px` : '–'}
+                </span>
+              </div>
+              <div>
+                <span className="opacity-50 block">ECC</span>
+                <span className="text-xs font-bold">
+                  {starPsf?.eccentricity !== undefined ? starPsf.eccentricity.toFixed(2) : '–'}
+                </span>
+              </div>
+              <div>
+                <span className="opacity-50 block">SNR</span>
+                <span className="text-xs font-bold">
+                  {starPsf?.localSnr ? `${starPsf.localSnr.toFixed(1)}` : '–'}
+                </span>
+              </div>
             </div>
           </div>
+
+          {/* Radial Flux vs Theoretical Gaussian Fit */}
+          {psfPaths.measPath && (
+            <div className="pt-1 border-t border-white/[0.08] space-y-1">
+              <div className="flex justify-between font-instrument text-[9px] opacity-60">
+                <span>RADIAL PSF FLUX</span>
+                <span>DASHED: GAUSSIAN FIT</span>
+              </div>
+              <svg viewBox="0 0 180 48" className="w-full h-11 rounded-lg bg-black/70 border border-white/[0.06]">
+                <path d={psfPaths.fitPath} fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" strokeDasharray="3 3" />
+                <path d={psfPaths.measPath} fill="none" stroke={isCrimson ? '#ef4444' : '#E5A93C'} strokeWidth="1.8" />
+              </svg>
+            </div>
+          )}
         </div>
       )}
-
-      {/* Active Processing Filters Indicator (Bottom Right) */}
-      <div className="absolute bottom-28 right-4 z-20 flex flex-col gap-1.5 pointer-events-none text-right font-mono text-[10px]">
-        {revealDeepSky && (
-          <div className="flex items-center justify-end gap-1.5 opacity-80">
-            <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300">
-              REVEAL DEEP SKY (MTF)
-            </span>
-          </div>
-        )}
-        {clearCityGlow && (
-          <div className="flex items-center justify-end gap-1.5 opacity-80">
-            <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
-              CLEAR CITY GLOW
-            </span>
-          </div>
-        )}
-        {isDeviceCamActive && (
-          <div className="flex items-center justify-end gap-1.5">
-            <span className="px-2 py-0.5 rounded-full bg-red-600/30 border border-red-500 text-red-200 animate-pulse">
-              LIVE DEVICE CAMERA ACTIVE
-            </span>
-          </div>
-        )}
-      </div>
     </div>
   );
 }

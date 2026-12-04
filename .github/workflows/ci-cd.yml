@@ -13,9 +13,6 @@ permissions:
   packages: write
 
 jobs:
-  # ============================================================================
-  # 1. Quality Assurance & Automated Testing
-  # ============================================================================
   test:
     name: Test Frontend & Backend
     runs-on: ubuntu-latest
@@ -30,10 +27,11 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install Frontend Dependencies & Build
+      - name: Lint & Build Frontend
         run: |
           cd frontend
           npm ci
+          npm run lint
           npm run build
 
       - name: Setup Python
@@ -47,13 +45,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run Pytest Test Suite
+      - name: Run Full Pytest Suite
         run: |
-          python -m pytest backend/test_pipeline.py backend/test_server.py backend/test_licensing.py -v
+          python -m pytest backend/ -v
 
-  # ============================================================================
-  # 2. Build Single-Executable Desktop Applications (Windows & Linux)
-  # ============================================================================
   build-executables:
     needs: test
     name: Build Desktop Binary on ${{ matrix.os }}
@@ -113,12 +108,9 @@ jobs:
           name: ${{ matrix.release_asset }}
           path: dist/${{ matrix.release_asset }}
 
-  # ============================================================================
-  # 3. Publish Docker Image to GitHub Container Registry (GHCR)
-  # ============================================================================
   publish-docker:
     needs: test
-    name: Publish Docker Image to GHCR
+    name: Build & Publish Docker Image to GHCR
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -128,6 +120,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Login to GitHub Container Registry
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -150,15 +143,12 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # ============================================================================
-  # 4. Automatic GitHub Release on Tag
-  # ============================================================================
   release:
     needs: build-executables
     if: startsWith(github.ref, 'refs/tags/v')

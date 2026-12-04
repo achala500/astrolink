@@ -102,9 +102,11 @@ def discover_server_via_mdns() -> Optional[str]:
     return None
 
 
-def upload_sub_exposure(server_url: str, file_path: Path) -> bool:
+def upload_sub_exposure(server_url: str, file_path: Path, pair_code: Optional[str] = None) -> bool:
     """Uploads a raw sub-exposure to the AstroLink server via multipart POST."""
     endpoint = f"{server_url.rstrip('/')}/api/upload"
+    if pair_code:
+        endpoint = f"{endpoint}?pair_code={pair_code}"
     boundary = "----AstroLinkBoundary" + str(int(time.time() * 1000))
 
     try:
@@ -119,7 +121,7 @@ def upload_sub_exposure(server_url: str, file_path: Path) -> bool:
 
         req = urllib.request.Request(endpoint, data=body, method="POST")
         req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
-        req.add_header("User-Agent", "AstroLink-Camera-Node/2.0")
+        req.add_header("User-Agent", "AstroLink-Camera-Node/3.0")
 
         with urllib.request.urlopen(req, timeout=30.0) as response:
             if response.status in (200, 201):
@@ -136,7 +138,27 @@ def upload_sub_exposure(server_url: str, file_path: Path) -> bool:
         return False
 
 
-def run_gphoto2_tether(server_url: str, save_dir: Path) -> None:
+def register_pair_code(server_url: str, pair_code: str) -> None:
+    """Registers this camera bridge node against an active cloud/station pairing code."""
+    import json
+
+    endpoint = f"{server_url.rstrip('/')}/api/pair/join"
+    payload = json.dumps({
+        "code": pair_code,
+        "deviceName": f"{socket.gethostname()} USB Bridge",
+        "deviceKind": "usb_bridge",
+    }).encode("utf-8")
+    req = urllib.request.Request(endpoint, data=payload, method="POST")
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=10.0) as resp:
+            if resp.status == 200:
+                logger.info("Paired cleanly to AstroLink session code %s", pair_code.upper())
+    except Exception as err:
+        logger.warning("Could not register pairing code %s: %s", pair_code, err)
+
+
+def run_gphoto2_tether(server_url: str, save_dir: Path, pair_code: Optional[str] = None) -> None:
     """Runs gphoto2 in tethered capture mode and immediately sends captured frames."""
     gphoto = shutil.which("gphoto2")
     if not gphoto:
@@ -170,9 +192,8 @@ def run_gphoto2_tether(server_url: str, save_dir: Path) -> None:
 
             for nf in sorted(new_files, key=lambda f: f.stat().st_mtime):
                 if nf.suffix.lower() in SUPPORTED_EXTENSIONS:
-                    # Give camera time to finalize file writing
                     time.sleep(0.3)
-                    upload_sub_exposure(server_url, nf)
+                    upload_sub_exposure(server_url, nf, pair_code=pair_code)
                 seen_files.add(nf)
 
     except KeyboardInterrupt:
@@ -180,7 +201,7 @@ def run_gphoto2_tether(server_url: str, save_dir: Path) -> None:
         proc.terminate()
 
 
-def run_folder_watch(server_url: str, watch_dir: Path) -> None:
+def run_folder_watch(server_url: str, watch_dir: Path, pair_code: Optional[str] = None) -> None:
     """Monitors a local folder or SD card mount for new sub-exposures."""
     logger.info("Watching directory for new sub-exposures: %s", watch_dir.resolve())
     logger.info("Ready! Any photo saved here will be streamed to the AstroLink live stack.")
@@ -196,7 +217,7 @@ def run_folder_watch(server_url: str, watch_dir: Path) -> None:
             for nf in sorted(new_files, key=lambda f: f.stat().st_mtime):
                 if nf.suffix.lower() in SUPPORTED_EXTENSIONS:
                     time.sleep(0.5)  # Wait for file write to complete
-                    upload_sub_exposure(server_url, nf)
+                    upload_sub_exposure(server_url, nf, pair_code=pair_code)
                 seen_files.add(nf)
     except KeyboardInterrupt:
         logger.info("Exiting folder watch...")
@@ -210,7 +231,13 @@ def main():
         "--server",
         type=str,
         default=None,
-        help="AstroLink Server URL (e.g. http://192.168.1.50:8080). If omitted, auto-discovers via mDNS.",
+        help="AstroLink Server URL (e.g. https://your-station.onrender.com or http://192.168.1.50:8080).",
+    )
+    parser.add_argument(
+        "--pair",
+        type=str,
+        default=None,
+        help="6-character AstroLink session pairing code.",
     )
     parser.add_argument(
         "--watch",
@@ -227,7 +254,7 @@ def main():
     args = parser.parse_args()
 
     print("=" * 60)
-    print("   AstroLink Multi-OS Camera Bridge (Zero-Cloud Field Agent)   ")
+    print("   AstroLink Multi-OS Camera Bridge (Cloud & Local LAN)   ")
     print("=" * 60)
     print(f"Platform: {sys.platform} ({os.name})")
 
@@ -243,21 +270,24 @@ def main():
     else:
         logger.info("Using configured server: %s", server_url)
 
+    pair_code = args.pair.strip().upper() if args.pair else None
+    if pair_code:
+        register_pair_code(server_url, pair_code)
+
     # 2. Run Mode Selection
     if args.watch:
         watch_path = Path(args.watch)
         watch_path.mkdir(parents=True, exist_ok=True)
-        run_folder_watch(server_url, watch_path)
+        run_folder_watch(server_url, watch_path, pair_code=pair_code)
     elif args.tether or shutil.which("gphoto2"):
         capture_dir = Path("./captured_sub_exposures")
         capture_dir.mkdir(parents=True, exist_ok=True)
-        run_gphoto2_tether(server_url, capture_dir)
+        run_gphoto2_tether(server_url, capture_dir, pair_code=pair_code)
     else:
-        # Default fallback to watching a local folder
         capture_dir = Path("./astro_hot_folder")
         capture_dir.mkdir(parents=True, exist_ok=True)
         logger.info("No gphoto2 CLI detected. Armed in Hot-Folder Watch mode: %s", capture_dir.resolve())
-        run_folder_watch(server_url, capture_dir)
+        run_folder_watch(server_url, capture_dir, pair_code=pair_code)
 
 
 if __name__ == "__main__":

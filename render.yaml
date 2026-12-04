@@ -6,6 +6,7 @@ services:
     region: oregon
     dockerfilePath: Dockerfile
     dockerContext: .
+    healthCheckPath: /api/health
     envVars:
       - key: PORT
         value: 8080

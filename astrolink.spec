@@ -1,58 +1,37 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller specification file for AstroLink.
-
-Produces a standalone single-executable desktop application that bundles:
-1. FastAPI + WebSocket backend engine
-2. Uvicorn server runtime
-3. Complete computer vision & astrophotography pipeline:
-   - OpenCV (with bundled dynamic libraries/DLLs)
-   - RawPy (with embedded LibRaw shared libraries)
-   - Astropy (FITS processing & tables)
-   - SciPy & NumPy
-   - Tifffile & Zeroconf mDNS
-   - Cryptography (Ed25519 offline licensing)
-4. Compiled production React 18 + Tailwind frontend (frontend/dist) directly inside sys._MEIPASS
-5. Desktop launcher that launches Uvicorn and opens the user's default browser to http://localhost:8080
-"""
+"""PyInstaller specification file for AstroLink standalone desktop builds."""
 
 import os
-import sys
-from pathlib import Path
 from PyInstaller.utils.hooks import (
     collect_data_files,
     collect_dynamic_libs,
     collect_submodules,
 )
 
-# Current project directory
 SPECPATH = os.path.abspath(SPECPATH)
 
-# 1. Collect all shared binaries/DLLs (OpenCV, LibRaw via RawPy, etc.)
 binaries = []
 binaries += collect_dynamic_libs("cv2")
 binaries += collect_dynamic_libs("rawpy")
+binaries += collect_dynamic_libs("onnxruntime")
 
-# 2. Collect package data files
 datas = []
 datas += collect_data_files("astropy")
 datas += collect_data_files("scipy")
 datas += collect_data_files("cryptography")
 datas += collect_data_files("rawpy")
 datas += collect_data_files("cv2")
+datas += collect_data_files("onnxruntime")
 
-# 3. Bundle compiled React frontend into sys._MEIPASS
 frontend_dist_source = os.path.join(SPECPATH, "frontend", "dist")
 if os.path.isdir(frontend_dist_source):
-    # Place at both 'frontend/dist' and 'dist' for guaranteed resolution
     datas.append((frontend_dist_source, os.path.join("frontend", "dist")))
     datas.append((frontend_dist_source, "dist"))
     print(f"[PyInstaller Spec] Bundled production React frontend from {frontend_dist_source}")
 else:
     print(f"[PyInstaller Spec] WARNING: frontend/dist not found at {frontend_dist_source}!")
 
-# 4. Hidden imports for dynamic/lazy loaders
 hiddenimports = [
-    # Uvicorn internals
     "uvicorn",
     "uvicorn.logging",
     "uvicorn.loops",
@@ -68,7 +47,6 @@ hiddenimports = [
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
     "uvicorn.lifespan.off",
-    # FastAPI & Starlette
     "fastapi",
     "fastapi.staticfiles",
     "fastapi.middleware.cors",
@@ -77,7 +55,6 @@ hiddenimports = [
     "starlette.staticfiles",
     "starlette.responses",
     "starlette.websockets",
-    # Computer vision & scientific stack
     "cv2",
     "numpy",
     "scipy",
@@ -85,34 +62,39 @@ hiddenimports = [
     "scipy.ndimage",
     "scipy.optimize",
     "scipy.linalg",
+    "scipy.interpolate",
+    "scipy.spatial",
+    "onnx",
+    "onnxruntime",
     "rawpy",
     "astropy",
     "astropy.io.fits",
     "tifffile",
-    # Hardware & networking
     "zeroconf",
     "ifaddr",
-    # Cryptography
     "cryptography",
     "cryptography.hazmat.primitives.asymmetric.ed25519",
     "cryptography.hazmat.primitives.serialization",
-    # Project modules
     "backend",
     "backend.app",
     "backend.app.main",
     "backend.app.licensing",
+    "backend.app.hardware.detector",
     "backend.app.hardware.intervalometer",
+    "backend.app.hardware.network_devices",
     "backend.app.hardware.tether",
     "backend.app.pipeline.alignment",
+    "backend.app.pipeline.calibration",
+    "backend.app.pipeline.editor",
     "backend.app.pipeline.gates",
     "backend.app.pipeline.gradient",
     "backend.app.pipeline.ingest",
+    "backend.app.pipeline.neural",
     "backend.app.pipeline.satellites",
     "backend.app.pipeline.stacker",
     "backend.app.pipeline.stretch",
 ]
 
-# Collect all submodules from core packages
 hiddenimports += collect_submodules("uvicorn")
 hiddenimports += collect_submodules("fastapi")
 hiddenimports += collect_submodules("backend")
@@ -124,10 +106,21 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    hookspath=[],
+    hookspath=[os.path.join(SPECPATH, "pyinstaller_hooks")],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "PyQt5", "PyQt6", "PySide2", "PySide6"],
+    excludes=[
+        "tkinter",
+        "matplotlib",
+        "PyQt5",
+        "PyQt6",
+        "PySide2",
+        "PySide6",
+        "pytest",
+        "_pytest",
+        "astropy.tests",
+        "astropy.visualization.wcsaxes",
+    ],
     noarchive=False,
     optimize=0,
 )
@@ -148,7 +141,7 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=True,  # Set to True for field diagnostics/logs; can be toggled to False for windowless
+    console=True,
     disable_windowed_traceback=False,
     target_arch=None,
     codesign_identity=None,
