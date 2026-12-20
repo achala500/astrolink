@@ -139,11 +139,48 @@ jobs:
             type=sha,prefix=
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and Push Docker Image
+      - name: Build Docker Image for Verification
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: ${{ github.event_name != 'pull_request' }}
+          load: true
+          tags: astrolink:ci-verify
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify Non-Root Container User and Runtime Endpoints
+        run: |
+          set -euo pipefail
+          CONTAINER_UID="$(docker run --rm --entrypoint id astrolink:ci-verify -u)"
+          echo "Container UID: ${CONTAINER_UID}"
+          test "${CONTAINER_UID}" -ne 0
+
+          docker run -d --name astrolink-verify -p 18080:8080 astrolink:ci-verify
+          trap 'docker logs astrolink-verify || true; docker rm -f astrolink-verify || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/api/health; then
+              echo ""
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Health check failed to become ready"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          curl -fsS -X POST http://127.0.0.1:18080/api/feedback \
+            -H "Content-Type: application/json" \
+            -d '{"category":"general","message":"CI non-root container verification"}'
+          echo ""
+
+      - name: Build and Push Docker Image
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

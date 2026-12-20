@@ -13,6 +13,9 @@ spec:
       timeoutSeconds: 300
       containers:
         - image: ghcr.io/achala500/astrolink:latest
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
           ports:
             - name: http1
               containerPort: 8080
