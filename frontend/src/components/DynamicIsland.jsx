@@ -98,83 +98,106 @@ export default function DynamicIsland({
   return (
     <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center pointer-events-auto">
       <div
-        id="dynamic-island-capsule"
-        onClick={() => setExpanded(!expanded)}
-        className={`group relative flex items-center justify-between cursor-pointer select-none px-4 py-2 rounded-full border spring-transition shadow-2xl ${
+        className={`group relative flex flex-col justify-between select-none border spring-transition shadow-2xl ${
           isCrimson
             ? 'bg-black/95 border-red-900/50 text-red-400 hover:border-red-600/60'
             : 'instrument-panel text-[#F4F3EF] hover:border-white/20'
-        } ${expanded ? 'w-[94vw] max-w-xl rounded-2xl p-5' : 'h-10 min-w-[330px] sm:min-w-[440px] max-w-xl'}`}
+        } ${expanded ? 'w-[94vw] max-w-xl rounded-2xl p-5' : 'h-10 min-w-[330px] sm:min-w-[440px] max-w-xl rounded-full'}`}
       >
-        {!expanded ? (
-          <div className="w-full flex items-center justify-between gap-3 text-xs tracking-tight">
-            <div className="flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                {isRunning && (
-                  <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      isCrimson ? 'bg-red-500' : 'bg-[#E5A93C]'
-                    }`}
+        <div
+          className={`w-full flex items-center justify-between ${
+            expanded ? 'border-b pb-2.5 border-white/[0.08]' : 'h-full'
+          }`}
+        >
+          <button
+            id="dynamic-island-capsule"
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="dynamic-island-details"
+            onClick={() => setExpanded((prev) => !prev)}
+            className={`w-full flex items-center justify-between gap-3 text-xs tracking-tight text-left cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+              isCrimson
+                ? 'focus-visible:ring-red-500'
+                : 'focus-visible:ring-[#E5A93C]'
+            } ${expanded ? 'rounded-lg pr-2 py-0.5' : 'h-full px-4 py-2 rounded-full'}`}
+          >
+            <span className="sr-only">
+              {expanded ? 'Collapse station telemetry capsule: ' : 'Expand station telemetry capsule: '}
+            </span>
+            {!expanded ? (
+              <>
+                <span className="flex items-center gap-2">
+                  <span className="relative flex h-2 w-2" aria-hidden="true">
+                    {isRunning && (
+                      <span
+                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                          isCrimson ? 'bg-red-500' : 'bg-[#E5A93C]'
+                        }`}
+                      />
+                    )}
+                    <span
+                      className={`relative inline-flex rounded-full h-2 w-2 ${
+                        !isConnected
+                          ? 'bg-amber-500'
+                          : isRunning
+                            ? isCrimson
+                              ? 'bg-red-500'
+                              : 'bg-[#E5A93C]'
+                            : isCrimson
+                              ? 'bg-red-700'
+                              : 'bg-[#38B2AC]'
+                      }`}
+                    />
+                  </span>
+                  <span className="flex items-baseline gap-1 font-instrument">
+                    <span className="text-sm font-semibold">{stackCount}</span>
+                    <span className="opacity-50 text-[10px]">SUBS</span>
+                  </span>
+                </span>
+
+                <span className="flex items-center gap-1.5 opacity-80 font-instrument text-[11px]">
+                  <Clock className="w-3 h-3 opacity-50" aria-hidden="true" />
+                  <span>{formatDuration(totalExp)}</span>
+                </span>
+
+                <span className="flex items-center gap-1 font-instrument text-[11px]">
+                  <Sparkles
+                    className={`w-3 h-3 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`}
+                    aria-hidden="true"
                   />
-                )}
-                <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${
-                    !isConnected
-                      ? 'bg-amber-500'
-                      : isRunning
+                  <span className="font-semibold">{snrGain > 0 ? `+${snrGain.toFixed(1)}` : '0.0'}</span>
+                  <span className="opacity-45 text-[10px]">x</span>
+                </span>
+
+                <span className="flex items-center gap-1 font-instrument text-[11px]">
+                  <Activity className="w-3 h-3 opacity-50" aria-hidden="true" />
+                  <span
+                    className={
+                      fwhm > 0 && fwhm <= 3.2
                         ? isCrimson
-                          ? 'bg-red-500'
-                          : 'bg-[#E5A93C]'
-                        : isCrimson
-                          ? 'bg-red-700'
-                          : 'bg-[#38B2AC]'
-                  }`}
+                          ? 'text-red-400 font-semibold'
+                          : 'text-[#38B2AC] font-semibold'
+                        : 'opacity-75'
+                    }
+                  >
+                    {fwhm > 0 ? `${fwhm.toFixed(2)}px` : '–'}
+                  </span>
+                </span>
+
+                <span className="hidden sm:flex items-center gap-1 font-instrument text-[10px] opacity-60">
+                  <Cpu className="w-3 h-3" aria-hidden="true" />
+                  <span>{computeMs > 0 ? `${Math.round(computeMs)}ms` : neuralProvider.split('-')[0]}</span>
+                </span>
+
+                <ChevronDown
+                  className="w-3.5 h-3.5 opacity-40 group-hover:opacity-100 transition-opacity"
+                  aria-hidden="true"
                 />
-              </span>
-              <div className="flex items-baseline gap-1 font-instrument">
-                <span className="text-sm font-semibold">{stackCount}</span>
-                <span className="opacity-50 text-[10px]">SUBS</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 opacity-80 font-instrument text-[11px]">
-              <Clock className="w-3 h-3 opacity-50" />
-              <span>{formatDuration(totalExp)}</span>
-            </div>
-
-            <div className="flex items-center gap-1 font-instrument text-[11px]">
-              <Sparkles className={`w-3 h-3 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
-              <span className="font-semibold">{snrGain > 0 ? `+${snrGain.toFixed(1)}` : '0.0'}</span>
-              <span className="opacity-45 text-[10px]">x</span>
-            </div>
-
-            <div className="flex items-center gap-1 font-instrument text-[11px]">
-              <Activity className="w-3 h-3 opacity-50" />
-              <span
-                className={
-                  fwhm > 0 && fwhm <= 3.2
-                    ? isCrimson
-                      ? 'text-red-400 font-semibold'
-                      : 'text-[#38B2AC] font-semibold'
-                    : 'opacity-75'
-                }
-              >
-                {fwhm > 0 ? `${fwhm.toFixed(2)}px` : '–'}
-              </span>
-            </div>
-
-            <div className="hidden sm:flex items-center gap-1 font-instrument text-[10px] opacity-60">
-              <Cpu className="w-3 h-3" />
-              <span>{computeMs > 0 ? `${Math.round(computeMs)}ms` : neuralProvider.split('-')[0]}</span>
-            </div>
-
-            <ChevronDown className="w-3.5 h-3.5 opacity-40 group-hover:opacity-100 transition-opacity" />
-          </div>
-        ) : (
-          <div className="w-full flex flex-col gap-4 text-xs">
-            <div className="flex items-center justify-between border-b pb-2.5 border-white/[0.08]">
-              <div className="flex items-center gap-2">
+              </>
+            ) : (
+              <span className="flex items-center gap-2">
                 <span
+                  aria-hidden="true"
                   className={`inline-flex rounded-full h-2 w-2 ${
                     isConnected ? (isCrimson ? 'bg-red-500' : 'bg-[#38B2AC]') : 'bg-amber-400'
                   }`}
@@ -182,27 +205,43 @@ export default function DynamicIsland({
                 <span className="label-micro font-semibold">
                   {isConnected ? `ASTROLINK STATION · ${neuralProvider}` : 'RECONNECTING TO STATION'}
                 </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleAudio();
-                  }}
-                  className="p-1 rounded-full hover:bg-white/10 transition-colors"
-                  title="Toggle Tactile Audio"
-                >
-                  {audioEnabled ? <Volume2 className="w-3.5 h-3.5 opacity-80" /> : <VolumeX className="w-3.5 h-3.5 opacity-40" />}
-                </button>
-                {isConnected ? <Wifi className="w-3.5 h-3.5 opacity-70" /> : <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
-              </div>
-            </div>
+              </span>
+            )}
+          </button>
 
+          {expanded && (
+            <div className="flex items-center gap-2.5 shrink-0 ml-2">
+              <button
+                type="button"
+                onClick={onToggleAudio}
+                aria-label={audioEnabled ? 'Mute tactile audio' : 'Enable tactile audio'}
+                aria-pressed={audioEnabled}
+                className={`p-1 rounded-full hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+                  isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                }`}
+                title="Toggle Tactile Audio"
+              >
+                {audioEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 opacity-40" aria-hidden="true" />
+                )}
+              </button>
+              {isConnected ? (
+                <Wifi className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              )}
+            </div>
+          )}
+        </div>
+
+        {expanded && (
+          <div id="dynamic-island-details" className="w-full flex flex-col gap-4 text-xs mt-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-left">
               <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
-                  <Layers className="w-3 h-3" /> Integrated
+                  <Layers className="w-3 h-3" aria-hidden="true" /> Integrated
                 </div>
                 <div className="text-sm font-instrument font-semibold">
                   {stackCount} <span className="text-[10px] font-normal opacity-55">frames</span>
@@ -212,7 +251,7 @@ export default function DynamicIsland({
 
               <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
-                  <Sparkles className="w-3 h-3 text-[#E5A93C]" /> SNR & Quality
+                  <Sparkles className="w-3 h-3 text-[#E5A93C]" aria-hidden="true" /> SNR & Quality
                 </div>
                 <div className="text-sm font-instrument font-semibold text-[#E5A93C]">
                   +{snrGain.toFixed(2)}x
@@ -224,7 +263,7 @@ export default function DynamicIsland({
 
               <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
-                  <Activity className="w-3 h-3" /> Sharpness
+                  <Activity className="w-3 h-3" aria-hidden="true" /> Sharpness
                 </div>
                 <div className="text-sm font-instrument font-semibold">
                   {fwhm > 0 ? `${fwhm.toFixed(2)} px` : 'Calibrating'}
@@ -236,7 +275,7 @@ export default function DynamicIsland({
 
               <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
-                  <Cpu className="w-3 h-3" /> Compute & RAM
+                  <Cpu className="w-3 h-3" aria-hidden="true" /> Compute & RAM
                 </div>
                 <div className="text-sm font-instrument font-semibold">
                   {computeMs > 0 ? `${computeMs} ms` : 'Ready'}
@@ -246,7 +285,7 @@ export default function DynamicIsland({
 
               <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07] col-span-2">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
-                  <Compass className="w-3 h-3" /> Observing Site GPS
+                  <Compass className="w-3 h-3" aria-hidden="true" /> Observing Site GPS
                 </div>
                 <div className="text-xs font-instrument font-semibold">
                   {gpsCoords
@@ -256,7 +295,15 @@ export default function DynamicIsland({
               </div>
             </div>
 
-            <div className="text-center label-micro opacity-45">Tap capsule to collapse</div>
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              className={`mx-auto px-3 py-1 rounded-full label-micro opacity-55 hover:opacity-100 transition-opacity focus-visible:outline-none focus-visible:ring-2 ${
+                isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+              }`}
+            >
+              Collapse capsule
+            </button>
           </div>
         )}
       </div>

@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import CanvasControlBar from './CanvasControlBar';
 
 export default function Viewport({
   previewUrl,
@@ -44,6 +45,7 @@ export default function Viewport({
 
   // Transform state for pan & zoom
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
+  const [canvasAnnouncement, setCanvasAnnouncement] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const pointerDownPosRef = useRef({ x: 0, y: 0 });
@@ -382,6 +384,92 @@ export default function Viewport({
   const handleDoubleClick = () => {
     fitToScreen();
     soundEngine.playClick();
+    setCanvasAnnouncement('Viewport reset to fit screen');
+  };
+
+  const panViewport = (dx, dy) => {
+    setTransform((prev) => {
+      const nextX = prev.x + dx;
+      const nextY = prev.y + dy;
+      setCanvasAnnouncement(
+        `Viewport offset X ${Math.round(nextX)}, Y ${Math.round(nextY)}, zoom ${Math.round(prev.scale * 100)}%`
+      );
+      return { ...prev, x: nextX, y: nextY };
+    });
+  };
+
+  const zoomViewportBy = (factor) => {
+    const canvas = canvasRef.current;
+    const cx = canvas ? canvas.width / 2 : 0;
+    const cy = canvas ? canvas.height / 2 : 0;
+    setTransform((prev) => {
+      const newScale = Math.max(0.1, Math.min(prev.scale * factor, 32));
+      const newX = canvas ? cx - (cx - prev.x) * (newScale / prev.scale) : prev.x;
+      const newY = canvas ? cy - (cy - prev.y) * (newScale / prev.scale) : prev.y;
+      setCanvasAnnouncement(`Viewport zoom ${Math.round(newScale * 100)}%`);
+      return { scale: newScale, x: newX, y: newY };
+    });
+  };
+
+  const resetViewport = () => {
+    soundEngine.playClick();
+    if (imageRef.current) {
+      fitToScreen();
+    } else {
+      setTransform({ scale: 1, x: 0, y: 0 });
+    }
+    setCanvasAnnouncement('Viewport view reset to fit screen');
+  };
+
+  const inspectViewportCenter = () => {
+    const canvas = canvasRef.current;
+    const img = imageRef.current;
+    if (!canvas || !img) {
+      setCanvasAnnouncement('No stacked image loaded in viewport to inspect');
+      return;
+    }
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const rawX = (cx - transform.x) / transform.scale;
+    const rawY = (cy - transform.y) / transform.scale;
+    const ix = Math.max(0, Math.min(img.width, Math.round(rawX)));
+    const iy = Math.max(0, Math.min(img.height, Math.round(rawY)));
+    setTargetPoint({ imgX: ix, imgY: iy });
+    setShowLoupe(true);
+    soundEngine.playClick();
+    if (onInspectStar) {
+      onInspectStar(ix, iy);
+    }
+    setCanvasAnnouncement(`Inspecting star PSF at pixel X ${ix}, Y ${iy}`);
+  };
+
+  const handleCanvasKeyDown = (e) => {
+    const panStep = e.shiftKey ? 120 : 48;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      panViewport(panStep, 0);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      panViewport(-panStep, 0);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      panViewport(0, panStep);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      panViewport(0, -panStep);
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      zoomViewportBy(1.25);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      zoomViewportBy(0.8);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      resetViewport();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      inspectViewportCenter();
+    }
   };
 
   const handleTouchStart = (e) => {
@@ -516,7 +604,12 @@ export default function Viewport({
       />
 
       <canvas
+        id="viewport-canvas"
         ref={canvasRef}
+        tabIndex={0}
+        role="application"
+        aria-label="Studio image viewport canvas. Use Arrow keys to pan, Plus and Minus to zoom, 0 to reset view, and Enter to inspect the star at viewport center."
+        onKeyDown={handleCanvasKeyDown}
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
@@ -526,7 +619,9 @@ export default function Viewport({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className="w-full h-full block"
+        className={`w-full h-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
+          isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+        }`}
       />
 
       {/* Empty-State Real Capture & Stacking Launch Overlay */}
@@ -663,40 +758,40 @@ export default function Viewport({
         <button
           id="viewport-fit-screen"
           type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            fitToScreen();
-          }}
+          onClick={resetViewport}
           className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
+          aria-label="Fit and center screen"
           title="Fit & Center Screen"
         >
-          <Maximize2 className="w-4 h-4" />
+          <Maximize2 className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <button
           id="viewport-zoom-in"
           type="button"
           onClick={() => {
-            setTransform((prev) => ({ ...prev, scale: Math.min(prev.scale * 1.4, 32) }));
+            zoomViewportBy(1.4);
             soundEngine.playClick();
           }}
           className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
+          aria-label="Zoom in viewport"
           title="Zoom In"
         >
-          <ZoomIn className="w-4 h-4" />
+          <ZoomIn className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <button
           id="viewport-zoom-out"
           type="button"
           onClick={() => {
-            setTransform((prev) => ({ ...prev, scale: Math.max(prev.scale * 0.7, 0.1) }));
+            zoomViewportBy(0.7);
             soundEngine.playClick();
           }}
           className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
+          aria-label="Zoom out viewport"
           title="Zoom Out"
         >
-          <ZoomOut className="w-4 h-4" />
+          <ZoomOut className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <button
@@ -714,9 +809,10 @@ export default function Viewport({
                 : 'bg-[#E5A93C] text-black border-[#E5A93C]'
               : 'instrument-panel hover:border-white/25'
           }`}
+          aria-label="Toggle split wipe comparison"
           title="Split Wipe: Frame #1 vs Neural Master"
         >
-          <Columns2 className="w-4 h-4" />
+          <Columns2 className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <button
@@ -734,9 +830,10 @@ export default function Viewport({
                 : 'bg-[#38B2AC] text-black border-[#38B2AC]'
               : 'instrument-panel hover:border-white/25'
           }`}
+          aria-label="Toggle 3 by 3 optical tilt sensor grid"
           title="3x3 Optical Tilt / FWHM Sensor Grid"
         >
-          <Grid3X3 className="w-4 h-4" />
+          <Grid3X3 className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <button
@@ -751,10 +848,34 @@ export default function Viewport({
               ? 'bg-red-950/60 border-red-700/60 text-red-300'
               : 'bg-[#E5A93C]/15 border-[#E5A93C]/40 text-[#E5A93C] hover:bg-[#E5A93C]/25'
           }`}
+          aria-label="Upload RAW, FITS, or TIFF sub-exposures"
           title="Upload RAW / FITS / TIFF Sub-Exposures"
         >
-          <UploadCloud className="w-4 h-4" />
+          <UploadCloud className="w-4 h-4" aria-hidden="true" />
         </button>
+      </div>
+
+      {/* Single-Pointer & Keyboard Accessible Canvas Navigation Controls */}
+      <div
+        className={`absolute bottom-24 z-30 transition-all duration-300 ${
+          gradingOpen ? 'hidden md:flex md:right-[25.5rem]' : 'flex right-4'
+        }`}
+      >
+        <CanvasControlBar
+          idPrefix="viewport-nav"
+          ariaLabel="Studio viewport navigation controls"
+          onPanLeft={() => panViewport(48, 0)}
+          onPanRight={() => panViewport(-48, 0)}
+          onPanUp={() => panViewport(0, 48)}
+          onPanDown={() => panViewport(0, -48)}
+          onZoomIn={() => zoomViewportBy(1.25)}
+          onZoomOut={() => zoomViewportBy(0.8)}
+          onReset={resetViewport}
+          onInspect={inspectViewportCenter}
+          inspectLabel="Inspect star at viewport center"
+          statusText={canvasAnnouncement}
+          isCrimson={isCrimson}
+        />
       </div>
 
       {/* Interactive Backend-Powered 8x Star PSF Inspector */}
@@ -771,6 +892,7 @@ export default function Viewport({
             </div>
             <button
               type="button"
+              aria-label="Close Star PSF Inspector"
               onClick={() => {
                 setShowLoupe(false);
                 setTargetPoint(null);
@@ -779,7 +901,7 @@ export default function Viewport({
               }}
               className="p-1 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
