@@ -94,6 +94,57 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 logger = logging.getLogger("astrolink.server")
 
 
+LINEAR_STAGE_KEYS: Tuple[str, ...] = (
+    "clearCityGlow",
+    "gradientOrder",
+    "neuralDenoise",
+    "denoiseStrength",
+    "deconvolveStars",
+    "deconvIterations",
+    "scnrGreen",
+    "scnrAmount",
+    "chromaticAlign",
+    "starReduction",
+    "waveletSharpen",
+    "localClarity",
+)
+
+STRETCH_STAGE_KEYS: Tuple[str, ...] = (
+    "revealDeepSky",
+    "stretchMode",
+    "targetBg",
+    "asinhBeta",
+    "ghsD",
+    "ghsB",
+    "ghsSp",
+    "ghsHp",
+    "blackPoint",
+)
+
+GRADING_STAGE_KEYS: Tuple[str, ...] = (
+    "exposure",
+    "contrast",
+    "highlights",
+    "shadows",
+    "temperature",
+    "tint",
+    "vibrance",
+    "saturation",
+    "palette",
+    "gainR",
+    "gainG",
+    "gainB",
+    "toneCurve",
+    "toneCurveR",
+    "toneCurveG",
+    "toneCurveB",
+    "rotateQuarter",
+    "straightenDeg",
+    "flipH",
+    "flipV",
+    "cropRect",
+)
+
 DEFAULT_RENDER_SETTINGS: Dict[str, Any] = {
     "clearCityGlow": True,
     "gradientOrder": 2,
@@ -289,6 +340,31 @@ def _compute_rgb_histogram(rgb_u8: np.ndarray, bins: int = 64) -> Dict[str, List
     return res
 
 
+def _freeze_cache_value(value: Any) -> Any:
+    """Recursively converts render setting values into immutable, hashable cache key components."""
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, list):
+        return tuple(_freeze_cache_value(v) for v in value)
+    if isinstance(value, tuple):
+        return tuple(_freeze_cache_value(v) for v in value)
+    if isinstance(value, dict):
+        return tuple(sorted((str(k), _freeze_cache_value(v)) for k, v in value.items()))
+    return value
+
+
+def _fit_preview_proxy(linear_img: np.ndarray, max_w: int = 1920, max_h: int = 1080) -> np.ndarray:
+    """Derives a float32 preview proxy fitted within 1920x1080 bounds using INTER_AREA."""
+    h, w = linear_img.shape[:2]
+    scale = min(1.0, float(max_w) / max(1, w), float(max_h) / max(1, h))
+    if scale < 1.0:
+        target_w = max(1, int(round(w * scale)))
+        target_h = max(1, int(round(h * scale)))
+        resized = cv2.resize(linear_img, (target_w, target_h), interpolation=cv2.INTER_AREA)
+        return resized.astype(np.float32, copy=False)
+    return linear_img.astype(np.float32, copy=True)
+
+
 def _encode_webp_rgb(img_rgb_u8: np.ndarray, quality: int = 88) -> Tuple[Optional[bytes], Optional[str]]:
     """Scales image to max 1080p bounds, converts RGB -> BGR, and encodes WebP."""
     h, w = img_rgb_u8.shape[:2]
@@ -346,6 +422,12 @@ class AstrophotographySession:
         self.last_processed_linear: Optional[np.ndarray] = None
         self.last_frame_name: Optional[str] = None
 
+        self._stack_generation: int = 0
+        self._linear_cache_key: Optional[Tuple[Any, ...]] = None
+        self._preview_linear_proxy: Optional[np.ndarray] = None
+        self._stretch_cache_key: Optional[Tuple[Any, ...]] = None
+        self._preview_stretched_u8: Optional[np.ndarray] = None
+
         self.session_metadata: Dict[str, Any] = {
             "objectName": "",
             "raHours": None,
@@ -384,6 +466,11 @@ class AstrophotographySession:
             self.last_processed_linear = None
             self.last_frame_name = None
             self.subframe_ledger = []
+            self._stack_generation += 1
+            self._linear_cache_key = None
+            self._preview_linear_proxy = None
+            self._stretch_cache_key = None
+            self._preview_stretched_u8 = None
 
     def set_metadata(self, patch: Dict[str, Any]) -> Dict[str, Any]:
         """Updates session observing metadata (target, optics, site coordinates)."""
@@ -423,14 +510,38 @@ class AstrophotographySession:
             "license": license_manager.status.to_dict(),
         }
 
-    def _apply_stretch(self, linear_img: np.ndarray) -> np.ndarray:
+    def _build_linear_cache_key(self, stack_count: int) -> Tuple[Any, ...]:
+        """Builds a composite cache key for the full-res linear master and 1080p linear proxy."""
+        cfg = self.render_settings
+        chromatic_eligible = stack_count >= 2
+        linear_values = tuple(
+            (k, _freeze_cache_value(cfg.get(k, DEFAULT_RENDER_SETTINGS[k])))
+            for k in LINEAR_STAGE_KEYS
+        )
+        return (self._stack_generation, stack_count, chromatic_eligible, linear_values)
+
+    def _build_stretch_cache_key(self, linear_key: Tuple[Any, ...]) -> Tuple[Any, ...]:
+        """Builds a composite cache key for the stretched 1080p uint8 preview buffer."""
+        cfg = self.render_settings
+        stretch_values = tuple(
+            (k, _freeze_cache_value(cfg.get(k, DEFAULT_RENDER_SETTINGS[k])))
+            for k in STRETCH_STAGE_KEYS
+        )
+        return (linear_key, stretch_values)
+
+    def _apply_stretch(
+        self,
+        linear_img: np.ndarray,
+        settings: Optional[Dict[str, Any]] = None,
+    ) -> np.ndarray:
         """Applies user-configured display transfer curve (Arcsinh, MTF, GHS, or Linear)."""
-        if not self.render_settings.get("revealDeepSky", True):
+        cfg = settings if settings is not None else self.render_settings
+        if not cfg.get("revealDeepSky", True):
             return (np.clip(linear_img, 0.0, 1.0) * 255.0).astype(np.uint8)
 
-        mode = str(self.render_settings.get("stretchMode", "asinh")).lower()
-        target_bg = float(np.clip(self.render_settings.get("targetBg", 0.22), 0.05, 0.6))
-        asinh_beta = float(np.clip(self.render_settings.get("asinhBeta", 65.0), 1.0, 500.0))
+        mode = str(cfg.get("stretchMode", "asinh")).lower()
+        target_bg = float(np.clip(cfg.get("targetBg", 0.22), 0.05, 0.6))
+        asinh_beta = float(np.clip(cfg.get("asinhBeta", 65.0), 1.0, 500.0))
 
         if mode == "linear":
             return (np.clip(linear_img, 0.0, 1.0) * 255.0).astype(np.uint8)
@@ -439,11 +550,11 @@ class AstrophotographySession:
         if mode == "ghs":
             return apply_ghs_stretch(
                 linear_img,
-                stretch_d=float(self.render_settings.get("ghsD", 3.5)),
-                local_b=float(self.render_settings.get("ghsB", 1.5)),
-                symmetry_sp=float(self.render_settings.get("ghsSp", 0.12)),
-                highlight_hp=float(self.render_settings.get("ghsHp", 0.92)),
-                black_point=float(self.render_settings.get("blackPoint", 0.0)),
+                stretch_d=float(cfg.get("ghsD", 3.5)),
+                local_b=float(cfg.get("ghsB", 1.5)),
+                symmetry_sp=float(cfg.get("ghsSp", 0.12)),
+                highlight_hp=float(cfg.get("ghsHp", 0.92)),
+                black_point=float(cfg.get("blackPoint", 0.0)),
             )
         return auto_stretch(
             linear_img,
@@ -453,48 +564,74 @@ class AstrophotographySession:
         )
 
     def render_master_preview(self) -> Dict[str, Any]:
-        """Non-destructively processes current linear master stack using render_settings."""
+        """Non-destructively processes current linear master stack using stage-keyed caches and a 1080p preview proxy.
+
+        Full-resolution linear processing results are cached in `self.last_processed_linear` for
+        exports and star PSF inspection, while stretch, photographic grading (including `cropRect`),
+        histogram computation, and WebP encoding execute on the 1080p preview proxy. Note that when
+        `cropRect` is set, previews crop the 1080p proxy whereas full-resolution PNG/JPEG exports
+        crop the full-resolution frame.
+        """
         with self._lock:
             if self.stacker.mean is None or self.stacker.total_frames_processed == 0:
                 raise ValueError("No stacked frames available to render.")
 
             t0 = time.perf_counter()
-            work = self.stacker.get_result()
             cfg = self.render_settings
             stack_count = self.stacker.total_frames_processed
+            linear_key = self._build_linear_cache_key(stack_count)
 
-            if cfg.get("clearCityGlow", True):
-                grad_order = int(np.clip(cfg.get("gradientOrder", 2), 1, 4))
-                work = remove_background_gradient(work, order=grad_order)
+            if (
+                self.last_processed_linear is None
+                or self._preview_linear_proxy is None
+                or self._linear_cache_key != linear_key
+            ):
+                work = self.stacker.get_result()
 
-            if cfg.get("chromaticAlign", False) and stack_count >= 2 and work.ndim == 3:
-                work = align_chromatic_channels(work)
+                if cfg.get("clearCityGlow", True):
+                    grad_order = int(np.clip(cfg.get("gradientOrder", 2), 1, 4))
+                    work = remove_background_gradient(work, order=grad_order)
 
-            if cfg.get("scnrGreen", True) and work.ndim == 3:
-                scnr_amt = float(np.clip(cfg.get("scnrAmount", 0.65), 0.0, 1.0))
-                work = apply_scnr_color_balance(work, amount=scnr_amt)
+                if cfg.get("chromaticAlign", False) and stack_count >= 2 and work.ndim == 3:
+                    work = align_chromatic_channels(work)
 
-            if cfg.get("neuralDenoise", True):
-                strength = float(np.clip(cfg.get("denoiseStrength", 0.55), 0.0, 1.5))
-                work = neural_engine.denoise(work, strength=strength)
+                if cfg.get("scnrGreen", True) and work.ndim == 3:
+                    scnr_amt = float(np.clip(cfg.get("scnrAmount", 0.65), 0.0, 1.0))
+                    work = apply_scnr_color_balance(work, amount=scnr_amt)
 
-            if cfg.get("deconvolveStars", False):
-                iters = int(np.clip(cfg.get("deconvIterations", 4), 1, 12))
-                work = deconvolve_stars_rl(work, iterations=iters)
+                if cfg.get("neuralDenoise", True):
+                    strength = float(np.clip(cfg.get("denoiseStrength", 0.55), 0.0, 1.5))
+                    work = neural_engine.denoise(work, strength=strength)
 
-            star_red = float(cfg.get("starReduction", 0.0))
-            if star_red > 1e-3:
-                work = apply_star_reduction(work, amount=star_red)
+                if cfg.get("deconvolveStars", False):
+                    iters = int(np.clip(cfg.get("deconvIterations", 4), 1, 12))
+                    work = deconvolve_stars_rl(work, iterations=iters)
 
-            sharpen = float(cfg.get("waveletSharpen", 0.0))
-            clarity = float(cfg.get("localClarity", 0.0))
-            if sharpen > 1e-3 or abs(clarity) > 1e-3:
-                work = apply_wavelet_clarity(work, sharpen=sharpen, clarity=clarity)
+                star_red = float(cfg.get("starReduction", 0.0))
+                if star_red > 1e-3:
+                    work = apply_star_reduction(work, amount=star_red)
 
-            self.last_processed_linear = work.astype(np.float32, copy=True)
+                sharpen = float(cfg.get("waveletSharpen", 0.0))
+                clarity = float(cfg.get("localClarity", 0.0))
+                if sharpen > 1e-3 or abs(clarity) > 1e-3:
+                    work = apply_wavelet_clarity(work, sharpen=sharpen, clarity=clarity)
 
-            stretched = self._apply_stretch(work)
-            graded = apply_photographic_grading(stretched, cfg)
+                self.last_processed_linear = work.astype(np.float32, copy=True)
+                self._preview_linear_proxy = _fit_preview_proxy(self.last_processed_linear)
+                self._linear_cache_key = linear_key
+                self._stretch_cache_key = None
+                self._preview_stretched_u8 = None
+
+            stretch_key = self._build_stretch_cache_key(linear_key)
+            if (
+                self._preview_stretched_u8 is None
+                or self._stretch_cache_key != stretch_key
+            ):
+                self._preview_stretched_u8 = self._apply_stretch(self._preview_linear_proxy, settings=cfg)
+                self._stretch_cache_key = stretch_key
+
+            # Photographic grading allocates a new float32 work buffer and never mutates _preview_stretched_u8.
+            graded = apply_photographic_grading(self._preview_stretched_u8, cfg)
             self.last_histogram = _compute_rgb_histogram(graded)
 
             webp_bytes, webp_b64 = _encode_webp_rgb(graded, quality=88)
@@ -694,6 +831,7 @@ class AstrophotographySession:
                 weight=float(quality_info["weight"]),
                 footprint=footprint,
             )
+            self._stack_generation += 1
             self.total_exp_seconds += sub_exp_seconds
             self.last_frame_name = filename
             self.last_clipped_pixels = self.stacker.last_clipped_pixels
@@ -1240,7 +1378,9 @@ async def inspect_star_endpoint(
     y: int = Query(..., ge=0),
 ):
     """Inspects sub-pixel star PSF profile (FWHM, HFR, eccentricity, radial flux) on master stack."""
-    source = session.last_processed_linear if session.last_processed_linear is not None else session.stacker.mean
+    with session._lock:
+        raw_source = session.last_processed_linear if session.last_processed_linear is not None else session.stacker.mean
+        source = raw_source.copy() if raw_source is not None else None
     if source is None:
         raise HTTPException(status_code=404, detail="No stacked image loaded for PSF inspection.")
     return inspect_star_at(source, x=x, y=y, radius=15)
@@ -1251,22 +1391,29 @@ async def export_master_stack(
     format: str = Query("tiff", pattern="^(tiff|fits|png|jpeg)$"),
     processed: bool = Query(False),
 ):
-    """Exports master stack as 16-bit TIFF (default), 32-bit float FITS, 8-bit PNG, or graded JPEG."""
-    if session.stacker.mean is None or session.stacker.total_frames_processed == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No astronomical sub-exposures have been stacked yet.",
-        )
+    """Exports full-resolution master stack as 16-bit TIFF (default), 32-bit float FITS, 8-bit PNG, or graded JPEG.
 
-    try:
+    Uses full-resolution `last_processed_linear` (or raw stack) rather than the 1080p preview proxy;
+    when `cropRect` is configured, PNG/JPEG exports crop the full-resolution sensor frame.
+    """
+    with session._lock:
+        if session.stacker.mean is None or session.stacker.total_frames_processed == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No astronomical sub-exposures have been stacked yet.",
+            )
         linear_img = (
             session.last_processed_linear.copy()
             if (processed and session.last_processed_linear is not None)
             else session.stacker.get_result()
         )
         stack_count = session.stacker.total_frames_processed
-        meta = session.session_metadata
+        meta = dict(session.session_metadata)
+        render_cfg = dict(session.render_settings)
+        total_exp_seconds = session.total_exp_seconds
+        last_fwhm = session.last_fwhm
 
+    try:
         if format == "fits":
             from astropy.io import fits
 
@@ -1275,8 +1422,8 @@ async def export_master_stack(
             fits_data = np.transpose(flipped, (2, 0, 1)) if flipped.ndim == 3 else flipped
             hdu = fits.PrimaryHDU(fits_data)
             hdu.header["STACKCNT"] = (stack_count, "Stacked sub-exposures")
-            hdu.header["EXPTIME"] = (round(session.total_exp_seconds, 2), "Total integration (s)")
-            hdu.header["FWHM"] = (round(session.last_fwhm, 3), "Median stellar FWHM (px)")
+            hdu.header["EXPTIME"] = (round(total_exp_seconds, 2), "Total integration (s)")
+            hdu.header["FWHM"] = (round(last_fwhm, 3), "Median stellar FWHM (px)")
             hdu.header["NEURAL"] = (neural_engine.provider_name, "AstroNet accelerator")
             hdu.header["DATE-OBS"] = (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "UTC export time")
             if meta.get("objectName"):
@@ -1304,9 +1451,9 @@ async def export_master_stack(
             )
 
         if format in ("png", "jpeg"):
-            stretched_u8 = session._apply_stretch(linear_img)
+            stretched_u8 = session._apply_stretch(linear_img, settings=render_cfg)
             if processed:
-                stretched_u8 = apply_photographic_grading(stretched_u8, session.render_settings)
+                stretched_u8 = apply_photographic_grading(stretched_u8, render_cfg)
             bgr_u8 = cv2.cvtColor(stretched_u8, cv2.COLOR_RGB2BGR) if stretched_u8.ndim == 3 else stretched_u8
             ext = ".jpg" if format == "jpeg" else ".png"
             params = [cv2.IMWRITE_JPEG_QUALITY, 94] if format == "jpeg" else []
@@ -1454,7 +1601,9 @@ async def websocket_telemetry(websocket: WebSocket):
             elif command == "INSPECT_STAR":
                 x = int(cmd_data.get("x", 0))
                 y = int(cmd_data.get("y", 0))
-                source = session.last_processed_linear if session.last_processed_linear is not None else session.stacker.mean
+                with session._lock:
+                    raw_source = session.last_processed_linear if session.last_processed_linear is not None else session.stacker.mean
+                    source = raw_source.copy() if raw_source is not None else None
                 if source is not None:
                     psf_data = inspect_star_at(source, x=x, y=y, radius=15)
                     await websocket.send_json({"type": "star_psf", "data": psf_data})

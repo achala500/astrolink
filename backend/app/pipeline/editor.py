@@ -257,16 +257,19 @@ def _apply_palette_mix(rgb: np.ndarray, palette: str) -> np.ndarray:
 
 def apply_photographic_grading(rgb_u8: np.ndarray, settings: Dict[str, Any]) -> np.ndarray:
     """Applies non-destructive photographic tonal, color, spline curve, and geometric grading."""
-    work = rgb_u8.astype(np.float32) / 255.0
+    work = rgb_u8.astype(np.float32) * np.float32(1.0 / 255.0)
 
     # 1. Black point clip & Exposure EV
     black_pt = float(np.clip(settings.get("blackPoint", 0.0), 0.0, 0.35))
     if black_pt > 1e-4:
-        work = np.clip((work - black_pt) / max(1e-4, 1.0 - black_pt), 0.0, 1.0)
+        work -= np.float32(black_pt)
+        work *= np.float32(1.0 / max(1e-4, 1.0 - black_pt))
+        np.clip(work, np.float32(0.0), np.float32(1.0), out=work)
 
     exposure_ev = float(np.clip(settings.get("exposure", 0.0), -2.5, 2.5))
     if abs(exposure_ev) > 1e-4:
-        work = np.clip(work * (2.0 ** exposure_ev), 0.0, 1.0)
+        work *= np.float32(2.0 ** exposure_ev)
+        np.clip(work, np.float32(0.0), np.float32(1.0), out=work)
 
     # 2. Color Balance (Temperature, Tint, Channel Gains, Palette)
     if work.ndim == 3 and work.shape[2] >= 3:
@@ -278,33 +281,42 @@ def apply_photographic_grading(rgb_u8: np.ndarray, settings: Dict[str, Any]) -> 
         temp = float(np.clip(settings.get("temperature", 0.0), -1.0, 1.0))
         tint = float(np.clip(settings.get("tint", 0.0), -1.0, 1.0))
 
-        work[:, :, 0] *= gain_r * (1.0 + 0.22 * temp) * (1.0 + 0.10 * tint)
-        work[:, :, 1] *= gain_g * (1.0 - 0.18 * tint)
-        work[:, :, 2] *= gain_b * (1.0 - 0.22 * temp) * (1.0 + 0.10 * tint)
-        work = np.clip(work, 0.0, 1.0)
+        scale_r = gain_r * (1.0 + 0.22 * temp) * (1.0 + 0.10 * tint)
+        scale_g = gain_g * (1.0 - 0.18 * tint)
+        scale_b = gain_b * (1.0 - 0.22 * temp) * (1.0 + 0.10 * tint)
+        if abs(scale_r - 1.0) > 1e-4 or abs(scale_g - 1.0) > 1e-4 or abs(scale_b - 1.0) > 1e-4:
+            work[:, :, 0] *= np.float32(scale_r)
+            work[:, :, 1] *= np.float32(scale_g)
+            work[:, :, 2] *= np.float32(scale_b)
+            np.clip(work, np.float32(0.0), np.float32(1.0), out=work)
 
     # 3. Highlights & Shadows recovery + Contrast
     highlights = float(np.clip(settings.get("highlights", 0.0), -1.0, 1.0))
     shadows = float(np.clip(settings.get("shadows", 0.0), -1.0, 1.0))
     if abs(highlights) > 1e-4 or abs(shadows) > 1e-4:
         lum = (
-            0.2126 * work[:, :, 0] + 0.7152 * work[:, :, 1] + 0.0722 * work[:, :, 2]
+            np.float32(0.2126) * work[:, :, 0] + np.float32(0.7152) * work[:, :, 1] + np.float32(0.0722) * work[:, :, 2]
             if work.ndim == 3 and work.shape[2] >= 3
             else work
         )
         if abs(shadows) > 1e-4:
-            sh_mask = np.power(np.clip(1.0 - lum, 0.0, 1.0), 2.0)
-            sh_boost = 1.0 + shadows * 0.65 * sh_mask
-            work = np.clip(work * (sh_boost[:, :, np.newaxis] if work.ndim == 3 else sh_boost), 0.0, 1.0)
+            sh_mask = np.power(np.clip(np.float32(1.0) - lum, np.float32(0.0), np.float32(1.0)), np.float32(2.0))
+            sh_boost = np.float32(1.0) + np.float32(shadows * 0.65) * sh_mask
+            work *= sh_boost[:, :, np.newaxis] if work.ndim == 3 else sh_boost
+            np.clip(work, np.float32(0.0), np.float32(1.0), out=work)
         if abs(highlights) > 1e-4:
-            hi_mask = np.power(np.clip(lum, 0.0, 1.0), 2.0)
-            hi_delta = highlights * 0.40 * hi_mask
-            work = np.clip(work + (hi_delta[:, :, np.newaxis] if work.ndim == 3 else hi_delta), 0.0, 1.0)
+            hi_mask = np.power(np.clip(lum, np.float32(0.0), np.float32(1.0)), np.float32(2.0))
+            hi_delta = np.float32(highlights * 0.40) * hi_mask
+            work += hi_delta[:, :, np.newaxis] if work.ndim == 3 else hi_delta
+            np.clip(work, np.float32(0.0), np.float32(1.0), out=work)
 
     contrast = float(np.clip(settings.get("contrast", 0.0), -1.0, 1.0))
     if abs(contrast) > 1e-4:
-        factor = 1.0 + contrast * 0.85
-        work = np.clip((work - 0.5) * factor + 0.5, 0.0, 1.0)
+        factor = np.float32(1.0 + contrast * 0.85)
+        work -= np.float32(0.5)
+        work *= factor
+        work += np.float32(0.5)
+        np.clip(work, np.float32(0.0), np.float32(1.0), out=work)
 
     # 4. PCHIP Spline Tone Curve (Master + optional per-channel)
     work = apply_tone_curve(work, settings.get("toneCurve"))
@@ -317,14 +329,21 @@ def apply_photographic_grading(rgb_u8: np.ndarray, settings: Dict[str, Any]) -> 
     vibrance = float(np.clip(settings.get("vibrance", 0.0), -1.0, 1.0))
     saturation = float(np.clip(settings.get("saturation", 0.0), -1.0, 1.0))
     if work.ndim == 3 and work.shape[2] >= 3 and (abs(vibrance) > 1e-4 or abs(saturation) > 1e-4):
-        lum = (0.2126 * work[:, :, 0] + 0.7152 * work[:, :, 1] + 0.0722 * work[:, :, 2])[:, :, np.newaxis]
-        max_c = np.max(work, axis=2, keepdims=True)
-        min_c = np.min(work, axis=2, keepdims=True)
+        r, g, b = work[:, :, 0], work[:, :, 1], work[:, :, 2]
+        lum = np.float32(0.2126) * r + np.float32(0.7152) * g + np.float32(0.0722) * b
+        max_c = np.maximum(np.maximum(r, g), b)
+        min_c = np.minimum(np.minimum(r, g), b)
         cur_sat = max_c - min_c
         # Vibrance protects already saturated regions while boosting faint nebula colors
-        vib_scale = 1.0 + vibrance * (1.0 - cur_sat) * 0.9
-        sat_scale = (1.0 + saturation) * vib_scale
-        work = np.clip(lum + (work - lum) * np.clip(sat_scale, 0.0, 2.5), 0.0, 1.0)
+        sat_scale = np.float32(1.0 + saturation) * (
+            np.float32(1.0) + np.float32(vibrance * 0.9) * (np.float32(1.0) - cur_sat)
+        )
+        np.clip(sat_scale, np.float32(0.0), np.float32(2.5), out=sat_scale)
+        lum_3d = lum[:, :, np.newaxis]
+        work -= lum_3d
+        work *= sat_scale[:, :, np.newaxis]
+        work += lum_3d
+        np.clip(work, np.float32(0.0), np.float32(1.0), out=work)
 
     # 6. Geometric Transform (Rotate 90, Straighten, Flip H/V, Normalized Crop)
     rot_q = int(settings.get("rotateQuarter", 0)) % 4
