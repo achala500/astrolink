@@ -9,6 +9,9 @@ on:
     - cron: '0 */6 * * *'  # Run every 6 hours to continuously verify stability
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   rigorous-stress-tests:
     name: Jules 100-Frame Stress & Memory Torture Tests
