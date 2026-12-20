@@ -318,15 +318,30 @@ def test_upload_universal_formats(client: TestClient) -> None:
     """Verifies POST /api/upload accepts FITS, TIFF, and JPEG through universal ingestion."""
     session.reset()
 
+    pair_code = client.post("/api/pair/create", json={"targetName": "UniversalTest"}).json()["code"]
+    upload_token = client.post(
+        "/api/pair/join",
+        json={"code": pair_code, "deviceName": "Test Host", "deviceKind": "host"},
+    ).json()["uploadToken"]
+    auth_headers = {"Authorization": f"Bearer {upload_token}"}
+
     # Upload FITS frame 1 (becomes reference frame)
     fits_bytes_1 = create_synthetic_frame_bytes(seed=10, shift=(0.0, 0.0), format_="fits")
-    resp_fits_1 = client.post("/api/upload", files={"file": ("target_01.fits", fits_bytes_1, "application/octet-stream")})
+    resp_fits_1 = client.post(
+        "/api/upload",
+        headers=auth_headers,
+        files={"file": ("target_01.fits", fits_bytes_1, "application/octet-stream")},
+    )
     assert resp_fits_1.status_code == 200, resp_fits_1.text
     assert resp_fits_1.json()["telemetry"]["stackCount"] == 1
 
     # Upload FITS frame 2 (consecutive sub-exposure with tracking drift)
     fits_bytes_2 = create_synthetic_frame_bytes(seed=10, shift=(3.5, -2.0), format_="fits")
-    resp_fits_2 = client.post("/api/upload", files={"file": ("target_02.fits", fits_bytes_2, "application/octet-stream")})
+    resp_fits_2 = client.post(
+        "/api/upload",
+        headers=auth_headers,
+        files={"file": ("target_02.fits", fits_bytes_2, "application/octet-stream")},
+    )
     assert resp_fits_2.status_code == 200, resp_fits_2.text
     data2 = resp_fits_2.json()
     assert data2["telemetry"]["stackCount"] == 2
@@ -335,18 +350,30 @@ def test_upload_universal_formats(client: TestClient) -> None:
     # Reset and test consecutive TIFF sub-exposures
     session.reset()
     tiff_bytes_1 = create_synthetic_frame_bytes(seed=20, shift=(0.0, 0.0), format_="tiff")
-    resp_tiff_1 = client.post("/api/upload", files={"file": ("target_01.tiff", tiff_bytes_1, "image/tiff")})
+    resp_tiff_1 = client.post(
+        "/api/upload",
+        headers=auth_headers,
+        files={"file": ("target_01.tiff", tiff_bytes_1, "image/tiff")},
+    )
     assert resp_tiff_1.status_code == 200, resp_tiff_1.text
     assert resp_tiff_1.json()["telemetry"]["stackCount"] == 1
 
     tiff_bytes_2 = create_synthetic_frame_bytes(seed=20, shift=(3.0, -1.5), format_="tiff")
-    resp_tiff_2 = client.post("/api/upload", files={"file": ("target_02.tiff", tiff_bytes_2, "image/tiff")})
+    resp_tiff_2 = client.post(
+        "/api/upload",
+        headers=auth_headers,
+        files={"file": ("target_02.tiff", tiff_bytes_2, "image/tiff")},
+    )
     assert resp_tiff_2.status_code == 200, resp_tiff_2.text
     assert resp_tiff_2.json()["telemetry"]["stackCount"] == 2
 
     # Upload JPEG sub-exposure
     jpg_bytes = create_synthetic_frame_bytes(seed=20, shift=(6.0, -3.0), format_="jpg")
-    resp_jpg = client.post("/api/upload", files={"file": ("target_03.jpg", jpg_bytes, "image/jpeg")})
+    resp_jpg = client.post(
+        "/api/upload",
+        headers=auth_headers,
+        files={"file": ("target_03.jpg", jpg_bytes, "image/jpeg")},
+    )
     assert resp_jpg.status_code == 200, resp_jpg.text
     assert resp_jpg.json()["telemetry"]["stackCount"] == 3
 

@@ -27,6 +27,8 @@ export default function CameraModal({
   isStandalone,
   calibration,
   pairingStatus,
+  hostPairCode,
+  onPairCodeCreated,
   mountStatus,
   folderWatchActive,
   folderWatchName,
@@ -41,8 +43,8 @@ export default function CameraModal({
   const [isScanning, setIsScanning] = useState(false);
   const [activeTab, setActiveTab] = useState('phone'); // 'phone' | 'usb' | 'folder' | 'mount' | 'cloud'
 
-  // QR Pairing state
-  const [pairCode, setPairCode] = useState(pairingStatus?.activeCode || null);
+  // QR Pairing state (read directly from POST /api/pair/create, never from public status telemetry)
+  const [pairCode, setPairCode] = useState(hostPairCode || null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   // Alpaca / INDI Network Mount state
@@ -91,7 +93,28 @@ export default function CameraModal({
     };
   }, [isOpen, backendUrl, isStandalone]);
 
-  const effectivePairCode = pairCode || pairingStatus?.activeCode || 'MOBILE';
+  useEffect(() => {
+    if (!isOpen || isStandalone || pairCode || hostPairCode) return undefined;
+    let cancelled = false;
+    fetch(`${backendUrl || ''}/api/pair/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.code) {
+          setPairCode(data.code);
+          if (onPairCodeCreated) onPairCodeCreated(data.code);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, backendUrl, isStandalone, pairCode, hostPairCode, onPairCodeCreated]);
+
+  const effectivePairCode = pairCode || hostPairCode || 'MOBILE';
 
   const pairUrl = useMemo(() => {
     const base = `${window.location.origin}${window.location.pathname}`;
@@ -124,6 +147,7 @@ export default function CameraModal({
       if (res.ok) {
         const data = await res.json();
         setPairCode(data.code);
+        if (onPairCodeCreated) onPairCodeCreated(data.code);
       }
     } catch {
       // fallback silent

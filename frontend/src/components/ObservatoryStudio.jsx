@@ -62,6 +62,8 @@ export default function ObservatoryStudio({
   onClearStarPsf,
   referencePreviewUrl,
   onRequestReferencePreview,
+  hostPairCode,
+  onPairCodeCreated,
 }) {
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [gradingOpen, setGradingOpen] = useState(false);
@@ -324,6 +326,8 @@ export default function ObservatoryStudio({
         isStandalone={isStandalone}
         calibration={telemetry?.calibration}
         pairingStatus={telemetry?.pairing}
+        hostPairCode={hostPairCode}
+        onPairCodeCreated={onPairCodeCreated}
         mountStatus={telemetry?.mount}
         folderWatchActive={folderWatchActive}
         folderWatchName={folderWatchName}

@@ -77,7 +77,7 @@ export default function App() {
     calibration: { darkCount: 0, flatCount: 0, biasCount: 0, ramMb: 0 },
     sessionMetadata: { objectName: '', raHours: null, decDeg: null, focalLengthMm: 200 },
     mount: null,
-    pairing: { activeCode: initialParams.pair || null, devices: [] },
+    pairing: { activeSessionCount: 0, devices: [] },
     subframes: [],
     alertMessage: null,
     intervalometerRunning: false,
@@ -90,6 +90,8 @@ export default function App() {
   const [loadingPsf, setLoadingPsf] = useState(false);
   const [gpsCoords, setGpsCoords] = useState(null);
   const [studioNotice, setStudioNotice] = useState(null);
+  const [hostPairCode, setHostPairCode] = useState(initialParams.pair || null);
+  const uploadTokenRef = useRef(null);
 
   // Folder Watch State (showDirectoryPicker)
   const [folderWatchActive, setFolderWatchActive] = useState(false);
@@ -240,6 +242,7 @@ export default function App() {
   // Register QR-paired phone automatically when landing via ?mode=phone-camera&pair=CODE
   useEffect(() => {
     if (isStandalone || !initialParams.pair) return;
+    let cancelled = false;
     fetch(`${httpUrl}/api/pair/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -248,8 +251,70 @@ export default function App() {
         deviceName: 'Mobile Phone Camera',
         deviceKind: 'phone',
       }),
-    }).catch(() => {});
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.uploadToken) {
+          uploadTokenRef.current = data.uploadToken;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [httpUrl, isStandalone, initialParams.pair]);
+
+  // Ensure an authorized upload token exists (either from QR pair join or host-issued local session)
+  const ensureUploadToken = useCallback(async () => {
+    if (uploadTokenRef.current) return uploadTokenRef.current;
+
+    if (initialParams.pair) {
+      const joinRes = await fetch(`${httpUrl}/api/pair/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: initialParams.pair,
+          deviceName: 'Mobile Phone Camera',
+          deviceKind: 'phone',
+        }),
+      });
+      if (joinRes.ok) {
+        const joinData = await joinRes.json();
+        if (joinData?.uploadToken) {
+          uploadTokenRef.current = joinData.uploadToken;
+          return joinData.uploadToken;
+        }
+      }
+      return null;
+    }
+
+    const createRes = await fetch(`${httpUrl}/api/pair/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetName: telemetry.sessionMetadata?.objectName || '' }),
+    });
+    if (!createRes.ok) return null;
+    const created = await createRes.json();
+    if (!created?.code) return null;
+    setHostPairCode(created.code);
+
+    const joinRes = await fetch(`${httpUrl}/api/pair/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: created.code,
+        deviceName: 'Host Studio',
+        deviceKind: 'host',
+      }),
+    });
+    if (!joinRes.ok) return null;
+    const joinData = await joinRes.json();
+    if (joinData?.uploadToken) {
+      uploadTokenRef.current = joinData.uploadToken;
+      return joinData.uploadToken;
+    }
+    return null;
+  }, [httpUrl, initialParams.pair, telemetry.sessionMetadata?.objectName]);
 
   // Screen Wake Lock API for uninterrupted observing nights
   useEffect(() => {
@@ -432,7 +497,7 @@ export default function App() {
   }, [applyRenderPatch, telemetry.renderSettings]);
 
   const ingestSingleFile = useCallback(
-    async (file, frameType = 'light', expSeconds = 15.0, pairCode = null) => {
+    async (file, frameType = 'light', expSeconds = 15.0) => {
       if (isStandalone) {
         if (frameType !== 'light') {
           const cal = await localEngineRef.current.addCalibrationFile(frameType, file);
@@ -448,12 +513,16 @@ export default function App() {
         return false;
       }
 
-      const formData = new FormData();
-      formData.append('file', file);
+      const buildFormData = () => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return fd;
+      };
+
       if (frameType !== 'light') {
         const r = await fetch(`${httpUrl}/api/calibration/upload?frame_type=${frameType}`, {
           method: 'POST',
-          body: formData,
+          body: buildFormData(),
         });
         if (r.ok) {
           const data = await r.json();
@@ -463,9 +532,29 @@ export default function App() {
         return false;
       }
 
+      let token = await ensureUploadToken();
+      if (!token) return false;
+
       const qp = new URLSearchParams({ exposure_seconds: String(expSeconds || 15) });
-      if (pairCode) qp.set('pair_code', pairCode);
-      const r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, { method: 'POST', body: formData });
+      let r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: buildFormData(),
+      });
+
+      // If a host-issued token expired, refresh once and retry
+      if (r.status === 401 && !initialParams.pair) {
+        uploadTokenRef.current = null;
+        token = await ensureUploadToken();
+        if (token) {
+          r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+            body: buildFormData(),
+          });
+        }
+      }
+
       if (r.ok) {
         const data = await r.json();
         if (data.telemetry) setTelemetry(data.telemetry);
@@ -474,20 +563,20 @@ export default function App() {
       }
       return false;
     },
-    [httpUrl, isStandalone]
+    [ensureUploadToken, httpUrl, initialParams.pair, isStandalone]
   );
 
   const handleUploadFiles = useCallback(
     async (files, onProgress = null) => {
       let okCount = 0;
       for (let i = 0; i < files.length; i++) {
-        const ok = await ingestSingleFile(files[i], 'light', exposureSeconds, initialParams.pair);
+        const ok = await ingestSingleFile(files[i], 'light', exposureSeconds);
         if (ok) okCount++;
         if (onProgress) onProgress(i, files[i].name);
       }
       return okCount;
     },
-    [exposureSeconds, ingestSingleFile, initialParams.pair]
+    [exposureSeconds, ingestSingleFile]
   );
 
   const handleUploadCalibration = useCallback(
@@ -684,7 +773,7 @@ export default function App() {
     return (
       <PhoneCameraCapture
         isCrimson={isCrimson}
-        pairCode={initialParams.pair || telemetry.pairing?.activeCode}
+        pairCode={initialParams.pair || hostPairCode}
         activeTargetName={telemetry.sessionMetadata?.objectName}
         onBack={() => setActiveView('studio')}
         onCaptureFile={ingestSingleFile}
@@ -761,6 +850,8 @@ export default function App() {
       }}
       referencePreviewUrl={referencePreviewUrl}
       onRequestReferencePreview={handleRequestReferencePreview}
+      hostPairCode={hostPairCode}
+      onPairCodeCreated={setHostPairCode}
     />
   );
 }
