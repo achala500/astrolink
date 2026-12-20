@@ -15,6 +15,7 @@ import {
   FileCode2,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import { authFetch } from '../utils/authClient';
 
 export default function ExportSheet({
   isOpen,
@@ -69,7 +70,7 @@ export default function ExportSheet({
         blob = await onExportLocal(format, processed);
       } else {
         const url = `${backendUrl || ''}/api/export?format=${format}&processed=${processed ? 'true' : 'false'}`;
-        const response = await fetch(url);
+        const response = await authFetch(url);
         if (!response.ok) {
           throw new Error(`Export failed (${response.status})`);
         }

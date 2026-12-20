@@ -11,6 +11,11 @@ import {
   onAuthStateChanged,
 } from '../config/firebase';
 import { soundEngine } from '../utils/audio';
+import {
+  getLocalApiToken,
+  notifyAuthChanged,
+  setLocalApiToken,
+} from '../utils/authClient';
 
 const PROFILE_STORAGE_KEY = 'astrolink_observer_profile';
 
@@ -22,6 +27,8 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [localTokenInput, setLocalTokenInput] = useState(() => getLocalApiToken());
+  const [tokenSaved, setTokenSaved] = useState(false);
 
   const [profile, setProfile] = useState(() => {
     try {
@@ -73,6 +80,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
     soundEngine.playClick();
     try {
       await signInWithPopup(auth, googleProvider);
+      notifyAuthChanged();
       onClose();
     } catch (err) {
       setError(err?.message || 'Google sign-in unavailable.');
@@ -93,6 +101,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
       } else {
         await signInWithEmailAndPassword(auth, email, password);
       }
+      notifyAuthChanged();
       onClose();
     } catch (err) {
       setError(err.message?.replace('Firebase: ', '') || 'Authentication failed');
@@ -105,7 +114,16 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
     if (!auth) return;
     soundEngine.playClick();
     await signOut(auth);
+    notifyAuthChanged();
     onClose();
+  };
+
+  const handleSaveLocalToken = (e) => {
+    e.preventDefault();
+    soundEngine.playClick();
+    setLocalApiToken(localTokenInput);
+    setTokenSaved(true);
+    setTimeout(() => setTokenSaved(false), 2000);
   };
 
   return (
@@ -261,8 +279,28 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
             </div>
           )
         ) : (
-          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07] text-[11px] opacity-70 leading-relaxed">
-            Zero-Cloud Mode Active: observer profile, FITS metadata, stacking, and exports stay private on your station without third-party auth keys.
+          <div className="space-y-3 pt-4 border-t border-white/[0.08]">
+            <form onSubmit={handleSaveLocalToken} className="space-y-2">
+              <label className="block label-micro opacity-60">LOCAL STATION ACCESS TOKEN</label>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={localTokenInput}
+                  onChange={(e) => setLocalTokenInput(e.target.value)}
+                  placeholder="Paste ASTROLINK_API_TOKEN for field hotspot"
+                  className="flex-1 h-9 px-3 rounded-xl text-xs font-instrument bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 h-9 rounded-xl border border-white/15 bg-white/[0.06] text-[11px] font-semibold uppercase tracking-wider hover:bg-white/[0.12]"
+                >
+                  {tokenSaved ? 'Saved' : 'Apply'}
+                </button>
+              </div>
+            </form>
+            <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07] text-[11px] opacity-70 leading-relaxed">
+              Zero-Cloud Mode Active: observer profile, FITS metadata, stacking, and exports stay private on your station without third-party auth keys.
+            </div>
           </div>
         )}
       </div>

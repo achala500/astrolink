@@ -37,13 +37,21 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend.app.auth import (
+    AuthPrincipal,
+    WS_TICKET_TTL_SECONDS,
+    auth_manager,
+    require_admin,
+    require_auth,
+)
 
 from backend.app.feedback import feedback_manager
 from backend.app.hardware.detector import camera_detector
@@ -853,6 +861,7 @@ async def lifespan(app: FastAPI):
 
     tether_daemon = GPhotoTetherDaemon(on_frame_callback=on_tether_frame, simulate=False)
     tether_daemon.start()
+    logger.info("Authentication mode active: %s", auth_manager.describe_mode())
 
     yield
 
@@ -941,7 +950,17 @@ async def health_check():
     }
 
 
-@app.post("/api/upload")
+@app.post("/api/auth/ws-ticket")
+async def create_ws_ticket(principal: AuthPrincipal = Depends(require_auth)):
+    """Issues a short-lived, single-use ticket for authenticated WebSocket handshakes."""
+    ticket = auth_manager.issue_ws_ticket(principal)
+    return {
+        "ticket": ticket,
+        "expiresIn": int(WS_TICKET_TTL_SECONDS),
+    }
+
+
+@app.post("/api/upload", dependencies=[Depends(require_auth)])
 async def upload_frame(
     file: UploadFile = File(...),
     exposure_seconds: float = Query(30.0, ge=0.05, le=3600.0),
@@ -995,7 +1014,7 @@ async def upload_frame(
         )
 
 
-@app.post("/api/reprocess")
+@app.post("/api/reprocess", dependencies=[Depends(require_auth)])
 async def reprocess_master_stack(payload: Dict[str, Any]):
     """Updates neural/stretch pipeline settings and re-renders master preview non-destructively."""
     try:
@@ -1022,7 +1041,7 @@ async def reprocess_master_stack(payload: Dict[str, Any]):
         raise HTTPException(status_code=500, detail=f"Reprocessing failed: {str(e)}")
 
 
-@app.post("/api/auto-enhance")
+@app.post("/api/auto-enhance", dependencies=[Depends(require_auth)])
 async def auto_enhance_master():
     """Computes an empirical enhancement recipe from real pixel statistics and applies it."""
     if session.stacker.mean is None or session.stacker.total_frames_processed == 0:
@@ -1044,7 +1063,7 @@ async def auto_enhance_master():
         raise HTTPException(status_code=500, detail=f"Auto-enhance failed: {str(e)}")
 
 
-@app.post("/api/calibration/upload")
+@app.post("/api/calibration/upload", dependencies=[Depends(require_auth)])
 async def upload_calibration_frame(
     file: UploadFile = File(...),
     frame_type: str = Query(..., pattern="^(dark|flat|bias)$"),
@@ -1066,13 +1085,13 @@ async def upload_calibration_frame(
         raise HTTPException(status_code=400, detail=f"Calibration upload failed: {str(e)}")
 
 
-@app.get("/api/calibration/status")
+@app.get("/api/calibration/status", dependencies=[Depends(require_auth)])
 async def get_calibration_status():
     """Returns current Dark, Flat, and Bias master frame counts and RAM footprint."""
     return session.calibration.get_status()
 
 
-@app.post("/api/calibration/clear")
+@app.post("/api/calibration/clear", dependencies=[Depends(require_auth)])
 async def clear_calibration_frames(payload: Optional[Dict[str, Any]] = None):
     """Clears one or all calibration master frames."""
     frame_type = str((payload or {}).get("frame_type", "all")).lower()
@@ -1089,7 +1108,7 @@ async def clear_calibration_frames(payload: Optional[Dict[str, Any]] = None):
         raise HTTPException(status_code=400, detail=str(err))
 
 
-@app.post("/api/session/metadata")
+@app.post("/api/session/metadata", dependencies=[Depends(require_auth)])
 async def update_session_metadata(payload: Dict[str, Any]):
     """Saves observing target, RA/Dec coordinates, optics focal length, and site location."""
     meta = session.set_metadata(payload)
@@ -1102,7 +1121,7 @@ async def update_session_metadata(payload: Dict[str, Any]):
     return {"status": "saved", "metadata": meta, "telemetry": telemetry}
 
 
-@app.post("/api/pair/create")
+@app.post("/api/pair/create", dependencies=[Depends(require_auth)])
 async def create_pairing_code(payload: Optional[Dict[str, Any]] = None):
     """Generates a 6-character pairing code for QR mobile phone camera / remote bridge pairing."""
     target_name = str((payload or {}).get("targetName", "")).strip()
@@ -1110,7 +1129,7 @@ async def create_pairing_code(payload: Optional[Dict[str, Any]] = None):
     return created
 
 
-@app.post("/api/pair/join")
+@app.post("/api/pair/join", dependencies=[Depends(require_auth)])
 async def join_pairing_code(payload: Dict[str, Any]):
     """Pairs a mobile camera or USB camera bridge node to a session code."""
     code = str(payload.get("code", "")).strip().upper()
@@ -1128,13 +1147,13 @@ async def join_pairing_code(payload: Dict[str, Any]):
         raise HTTPException(status_code=404, detail=str(err))
 
 
-@app.get("/api/pair/status")
+@app.get("/api/pair/status", dependencies=[Depends(require_auth)])
 async def get_pairing_status(code: Optional[str] = Query(None)):
     """Returns active pairing code and connected devices."""
     return pairing_manager.get_status(code=code)
 
 
-@app.post("/api/hardware/probe-network")
+@app.post("/api/hardware/probe-network", dependencies=[Depends(require_auth)])
 async def probe_network_hardware(payload: Dict[str, Any]):
     """Probes a real ASCOM Alpaca (:11111) or INDI (:7624) server on the network."""
     host = str(payload.get("host", "127.0.0.1")).strip()
@@ -1151,7 +1170,7 @@ async def probe_network_hardware(payload: Dict[str, Any]):
         raise HTTPException(status_code=400, detail=str(err))
 
 
-@app.post("/api/hardware/mount/connect")
+@app.post("/api/hardware/mount/connect", dependencies=[Depends(require_auth)])
 async def connect_network_mount(payload: Dict[str, Any]):
     """Connects AstroLink session to a real ASCOM Alpaca telescope mount."""
     host = str(payload.get("host", "")).strip()
@@ -1173,7 +1192,7 @@ async def connect_network_mount(payload: Dict[str, Any]):
         raise HTTPException(status_code=400, detail=str(err))
 
 
-@app.get("/api/hardware/mount/status")
+@app.get("/api/hardware/mount/status", dependencies=[Depends(require_auth)])
 async def get_connected_mount_status():
     """Fetches live RA/Dec/Alt/Az telemetry from the currently connected Alpaca mount."""
     if not session.active_mount:
@@ -1188,7 +1207,7 @@ async def get_connected_mount_status():
     return mount_status
 
 
-@app.post("/api/hardware/mount/slew")
+@app.post("/api/hardware/mount/slew", dependencies=[Depends(require_auth)])
 async def slew_connected_mount(payload: Dict[str, Any]):
     """Commands connected ASCOM Alpaca mount to slew to target RA/Dec coordinates."""
     if not session.active_mount:
@@ -1209,7 +1228,7 @@ async def slew_connected_mount(payload: Dict[str, Any]):
         raise HTTPException(status_code=400, detail=str(err))
 
 
-@app.get("/api/download/camera-agent")
+@app.get("/api/download/camera-agent", dependencies=[Depends(require_auth)])
 async def download_camera_agent():
     """Serves the standalone USB DSLR/Folder bridge script for local rigs connecting to cloud servers."""
     agent_path = PROJECT_ROOT / "astrolink_camera_agent.py"
@@ -1222,7 +1241,7 @@ async def download_camera_agent():
     )
 
 
-@app.get("/api/preview/reference")
+@app.get("/api/preview/reference", dependencies=[Depends(require_auth)])
 async def get_reference_preview():
     """Returns WebP preview of Frame #1 (single unstacked exposure) for Before/After comparison."""
     if session.ref_raw_rgb is None:
@@ -1234,7 +1253,7 @@ async def get_reference_preview():
         raise HTTPException(status_code=500, detail=f"Failed to render reference preview: {str(e)}")
 
 
-@app.get("/api/inspect/star")
+@app.get("/api/inspect/star", dependencies=[Depends(require_auth)])
 async def inspect_star_endpoint(
     x: int = Query(..., ge=0),
     y: int = Query(..., ge=0),
@@ -1246,7 +1265,7 @@ async def inspect_star_endpoint(
     return inspect_star_at(source, x=x, y=y, radius=15)
 
 
-@app.get("/api/export")
+@app.get("/api/export", dependencies=[Depends(require_auth)])
 async def export_master_stack(
     format: str = Query("tiff", pattern="^(tiff|fits|png|jpeg)$"),
     processed: bool = Query(False),
@@ -1347,6 +1366,14 @@ async def export_master_stack(
 @app.websocket("/ws")
 async def websocket_telemetry(websocket: WebSocket):
     """Streams real-time telemetry/previews and executes camera & neural pipeline commands."""
+    principal = auth_manager.authenticate_websocket(websocket)
+    if principal is None:
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Authentication required",
+        )
+        return
+
     await ws_manager.connect(websocket)
 
     init_payload = {
@@ -1475,7 +1502,7 @@ async def websocket_telemetry(websocket: WebSocket):
         ws_manager.disconnect(websocket)
 
 
-@app.get("/api/status")
+@app.get("/api/status", dependencies=[Depends(require_auth)])
 async def get_status():
     """Returns general server, neural engine, and stacking state."""
     return {
@@ -1485,7 +1512,7 @@ async def get_status():
     }
 
 
-@app.post("/api/reset")
+@app.post("/api/reset", dependencies=[Depends(require_auth)])
 async def reset_session():
     """Resets current stacking session."""
     intervalometer.stop_sequence()
@@ -1499,13 +1526,13 @@ async def reset_session():
     return {"status": "session_reset"}
 
 
-@app.get("/api/license")
+@app.get("/api/license", dependencies=[Depends(require_auth)])
 async def get_license_status():
     """Returns current offline cryptographic license status and limits."""
     return license_manager.status.to_dict()
 
 
-@app.post("/api/license/activate")
+@app.post("/api/license/activate", dependencies=[Depends(require_admin)])
 async def activate_license(payload: Dict[str, Any]):
     """Activates an offline cryptographic license key."""
     key = payload.get("key") or payload.get("license_key") or ""
@@ -1532,7 +1559,7 @@ async def activate_license(payload: Dict[str, Any]):
     }
 
 
-@app.post("/api/license/deactivate")
+@app.post("/api/license/deactivate", dependencies=[Depends(require_admin)])
 async def deactivate_license():
     """Deactivates active license and reverts to community trial mode."""
     license_manager.deactivate()
@@ -1547,7 +1574,7 @@ async def deactivate_license():
 # ==========================================================================
 
 
-@app.get("/api/camera/detect")
+@app.get("/api/camera/detect", dependencies=[Depends(require_auth)])
 async def detect_connected_cameras():
     """Scans USB and local mounts across Windows, Linux, and macOS for cameras."""
     discovered = camera_detector.scan()
@@ -1564,7 +1591,7 @@ async def detect_connected_cameras():
     }
 
 
-@app.get("/api/camera/status")
+@app.get("/api/camera/status", dependencies=[Depends(require_auth)])
 async def get_camera_status():
     """Returns real-time status of intervalometer and camera tether connection."""
     return {
@@ -1582,7 +1609,7 @@ async def get_camera_status():
 # ==========================================================================
 
 
-@app.post("/api/feedback")
+@app.post("/api/feedback", dependencies=[Depends(require_auth)])
 async def submit_feedback(payload: Dict[str, Any]):
     """Submits user feedback with optional screenshot attachments for autonomous Jules triage."""
     message = payload.get("message", "").strip()
@@ -1621,7 +1648,7 @@ async def submit_feedback(payload: Dict[str, Any]):
     }
 
 
-@app.get("/api/feedback/attachment/{filename}")
+@app.get("/api/feedback/attachment/{filename}", dependencies=[Depends(require_auth)])
 async def get_feedback_attachment(filename: str):
     """Safely serves an attached screenshot or diagnostic image."""
     path = feedback_manager.get_attachment_path(filename)
@@ -1630,7 +1657,7 @@ async def get_feedback_attachment(filename: str):
     return FileResponse(path)
 
 
-@app.get("/api/feedback")
+@app.get("/api/feedback", dependencies=[Depends(require_admin)])
 async def get_feedback():
     """Returns all unresolved feedback entries and statistics."""
     return {
@@ -1639,13 +1666,13 @@ async def get_feedback():
     }
 
 
-@app.get("/api/feedback/export")
+@app.get("/api/feedback/export", dependencies=[Depends(require_admin)])
 async def export_feedback_for_jules():
     """Exports unresolved, pending feedback as formatted GitHub Issues for Jules."""
     return {"issues": feedback_manager.export_for_jules()}
 
 
-@app.post("/api/feedback/track")
+@app.post("/api/feedback/track", dependencies=[Depends(require_auth)])
 async def track_user_feedback(payload: Dict[str, Any]):
     """Returns status, GitHub issue links, and resolution notes for user-submitted ticket IDs."""
     ids = payload.get("ids", [])
@@ -1655,7 +1682,7 @@ async def track_user_feedback(payload: Dict[str, Any]):
     return {"reports": entries, "stats": feedback_manager.get_stats()}
 
 
-@app.post("/api/feedback/update")
+@app.post("/api/feedback/update", dependencies=[Depends(require_admin)])
 async def update_feedback_status(payload: Dict[str, Any]):
     """Updates ticket status (e.g. when Jules triages or closes an issue)."""
     feedback_id = payload.get("id")
@@ -1676,7 +1703,7 @@ async def update_feedback_status(payload: Dict[str, Any]):
     return {"success": success}
 
 
-@app.post("/api/feedback/clear")
+@app.post("/api/feedback/clear", dependencies=[Depends(require_admin)])
 async def clear_resolved_feedback():
     """Clears all resolved feedback entries."""
     cleared = feedback_manager.clear_resolved()
@@ -1722,18 +1749,20 @@ def launch_desktop_app(host: str = "0.0.0.0", port: int = 8080, open_browser: bo
     import uvicorn
 
     def _open_browser():
-        url = f"http://localhost:{port}"
+        base_url = f"http://localhost:{port}"
+        local_token = auth_manager.get_local_token()
+        launch_url = f"{base_url}/#token={local_token}" if local_token else base_url
         start = time.time()
         while time.time() - start < 10.0:
             try:
                 with socket.create_connection(("127.0.0.1", port), timeout=0.5):
                     time.sleep(0.3)
-                    logger.info("AstroLink live at %s. Opening default browser...", url)
-                    webbrowser.open(url)
+                    logger.info("AstroLink live at %s. Opening default browser...", base_url)
+                    webbrowser.open(launch_url)
                     return
             except (OSError, ConnectionRefusedError):
                 time.sleep(0.2)
-        webbrowser.open(url)
+        webbrowser.open(launch_url)
 
     if open_browser:
         threading.Thread(target=_open_browser, daemon=True).start()

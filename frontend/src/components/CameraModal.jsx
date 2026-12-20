@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { generateQrMatrix } from '../utils/qrcode';
 import { soundEngine } from '../utils/audio';
+import { authFetch, getLocalApiToken } from '../utils/authClient';
 
 export default function CameraModal({
   isOpen,
@@ -65,7 +66,7 @@ export default function CameraModal({
     setIsScanning(true);
     soundEngine.playClick();
     try {
-      const res = await fetch(`${backendUrl || ''}/api/camera/detect`);
+      const res = await authFetch(`${backendUrl || ''}/api/camera/detect`);
       if (res.ok) {
         const data = await res.json();
         setDetectedCameras(data.cameras || []);
@@ -80,7 +81,7 @@ export default function CameraModal({
   useEffect(() => {
     if (!isOpen || isStandalone) return undefined;
     let cancelled = false;
-    fetch(`${backendUrl || ''}/api/camera/detect`)
+    authFetch(`${backendUrl || ''}/api/camera/detect`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data) setDetectedCameras(data.cameras || []);
@@ -101,6 +102,10 @@ export default function CameraModal({
     if (backendUrl) {
       url.searchParams.set('backend', backendUrl);
     }
+    const localToken = getLocalApiToken();
+    if (localToken) {
+      url.hash = `token=${encodeURIComponent(localToken)}`;
+    }
     return url.toString();
   }, [effectivePairCode, backendUrl]);
 
@@ -116,7 +121,7 @@ export default function CameraModal({
       return;
     }
     try {
-      const res = await fetch(`${backendUrl || ''}/api/pair/create`, {
+      const res = await authFetch(`${backendUrl || ''}/api/pair/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
@@ -142,7 +147,7 @@ export default function CameraModal({
     }
     setProbingNet(true);
     try {
-      const res = await fetch(`${backendUrl || ''}/api/hardware/probe-network`, {
+      const res = await authFetch(`${backendUrl || ''}/api/hardware/probe-network`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -166,7 +171,7 @@ export default function CameraModal({
   const handleConnectMount = async (deviceNumber) => {
     soundEngine.playClick();
     try {
-      const res = await fetch(`${backendUrl || ''}/api/hardware/mount/connect`, {
+      const res = await authFetch(`${backendUrl || ''}/api/hardware/mount/connect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -211,6 +216,25 @@ export default function CameraModal({
       setCloudTestResult({ ok: false, msg: `Unreachable: ${err?.message || 'Check CORS & URL'}` });
     } finally {
       setTestingCloud(false);
+    }
+  };
+
+  const handleDownloadCameraAgent = async () => {
+    soundEngine.playClick();
+    try {
+      const res = await authFetch(`${backendUrl || ''}/api/download/camera-agent`);
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = 'astrolink_camera_agent.py';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      // Ignore download failure
     }
   };
 
@@ -418,17 +442,17 @@ export default function CameraModal({
               <div className="flex items-center justify-between">
                 <span className="text-[#38B2AC]">MULTI-OS USB BRIDGE COMMAND</span>
                 {!isStandalone && (
-                  <a
-                    href={`${backendUrl || ''}/api/download/camera-agent`}
-                    download="astrolink_camera_agent.py"
+                  <button
+                    type="button"
+                    onClick={handleDownloadCameraAgent}
                     className="flex items-center gap-1 text-[#E5A93C] hover:underline"
                   >
                     <Download className="w-3 h-3" /> Download Script
-                  </a>
+                  </button>
                 )}
               </div>
               <div className="select-all opacity-90 break-all">
-                python3 astrolink_camera_agent.py --server {backendUrl || window.location.origin} --pair {effectivePairCode}
+                python3 astrolink_camera_agent.py --server {backendUrl || window.location.origin} --pair {effectivePairCode} --token "$ASTROLINK_API_TOKEN"
               </div>
             </div>
           </div>

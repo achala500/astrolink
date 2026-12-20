@@ -19,6 +19,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import { authFetch } from '../utils/authClient';
 
 const CATEGORIES = [
   { id: 'bug', label: 'Bug Report', icon: Bug },
@@ -162,7 +163,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
 
     setIsLoadingReports(true);
     try {
-      const res = await fetch(`${backendUrl || ''}/api/feedback/track`, {
+      const res = await authFetch(`${backendUrl || ''}/api/feedback/track`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids }),
@@ -183,7 +184,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
     const ids = getStoredFeedbackIds();
     if (!ids.length) return undefined;
     let cancelled = false;
-    fetch(`${backendUrl || ''}/api/feedback/track`, {
+    authFetch(`${backendUrl || ''}/api/feedback/track`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids }),
@@ -208,7 +209,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
     soundEngine.playClick();
 
     try {
-      const res = await fetch(`${backendUrl || ''}/api/feedback`, {
+      const res = await authFetch(`${backendUrl || ''}/api/feedback`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

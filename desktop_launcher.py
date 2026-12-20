@@ -22,8 +22,13 @@ logging.basicConfig(
 logger = logging.getLogger("astrolink.launcher")
 
 
-def wait_for_server_and_open_browser(url: str = "http://localhost:8080", timeout: float = 12.0) -> None:
+def wait_for_server_and_open_browser(
+    url: str = "http://localhost:8080",
+    launch_url: str | None = None,
+    timeout: float = 12.0,
+) -> None:
     """Polls local socket until server accepts connections, then launches browser."""
+    target_url = launch_url or url
     start_time = time.time()
     logger.info("Awaiting AstroLink server initialization...")
     while time.time() - start_time < timeout:
@@ -31,13 +36,13 @@ def wait_for_server_and_open_browser(url: str = "http://localhost:8080", timeout
             with socket.create_connection(("127.0.0.1", 8080), timeout=0.4):
                 time.sleep(0.4)
                 logger.info("Server verified active. Opening %s in default browser...", url)
-                webbrowser.open(url)
+                webbrowser.open(target_url)
                 return
         except (OSError, ConnectionRefusedError):
             time.sleep(0.2)
 
     logger.warning("Server startup timeout elapsed; attempting browser launch anyway.")
-    webbrowser.open(url)
+    webbrowser.open(target_url)
 
 
 def main() -> None:
@@ -52,14 +57,19 @@ def main() -> None:
         if str(root_dir) not in sys.path:
             sys.path.insert(0, str(root_dir))
 
-    # Import uvicorn and app
+    # Import uvicorn, auth manager, and app
     import uvicorn
+    from backend.app.auth import auth_manager
     from backend.app.main import app
+
+    base_url = "http://localhost:8080"
+    local_token = auth_manager.get_local_token()
+    launch_url = f"{base_url}/#token={local_token}" if local_token else base_url
 
     # Spawn browser launcher in daemon thread
     browser_thread = threading.Thread(
         target=wait_for_server_and_open_browser,
-        kwargs={"url": "http://localhost:8080", "timeout": 12.0},
+        kwargs={"url": base_url, "launch_url": launch_url, "timeout": 12.0},
         daemon=True,
     )
     browser_thread.start()

@@ -35,10 +35,17 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from backend.app.auth import auth_manager
 from backend.app.hardware.intervalometer import CameraIntervalometer
 from backend.app.hardware.tether import CapturedFrame, GPhotoTetherDaemon
 from backend.app.main import app, intervalometer, session, ws_manager
 from backend.app.pipeline.ingest import load_universal_frame
+
+
+def _auth_headers() -> dict:
+    token = auth_manager.get_local_token()
+    assert token is not None
+    return {"Authorization": f"Bearer {token}"}
 
 
 def create_synthetic_frame_bytes(
@@ -276,7 +283,7 @@ def test_websocket_commands(client: TestClient) -> None:
     """Verifies WebSocket command routing: START_SEQUENCE, STOP_SEQUENCE, RESET_STACK."""
     session.reset()
 
-    with client.websocket_connect("/ws") as ws:
+    with client.websocket_connect("/ws", headers=_auth_headers()) as ws:
         # Initial greeting payload
         init_msg = _receive_websocket_msg(ws, "telemetry")
         assert init_msg["type"] == "telemetry"
@@ -317,16 +324,17 @@ def test_websocket_commands(client: TestClient) -> None:
 def test_upload_universal_formats(client: TestClient) -> None:
     """Verifies POST /api/upload accepts FITS, TIFF, and JPEG through universal ingestion."""
     session.reset()
+    headers = _auth_headers()
 
     # Upload FITS frame 1 (becomes reference frame)
     fits_bytes_1 = create_synthetic_frame_bytes(seed=10, shift=(0.0, 0.0), format_="fits")
-    resp_fits_1 = client.post("/api/upload", files={"file": ("target_01.fits", fits_bytes_1, "application/octet-stream")})
+    resp_fits_1 = client.post("/api/upload", files={"file": ("target_01.fits", fits_bytes_1, "application/octet-stream")}, headers=headers)
     assert resp_fits_1.status_code == 200, resp_fits_1.text
     assert resp_fits_1.json()["telemetry"]["stackCount"] == 1
 
     # Upload FITS frame 2 (consecutive sub-exposure with tracking drift)
     fits_bytes_2 = create_synthetic_frame_bytes(seed=10, shift=(3.5, -2.0), format_="fits")
-    resp_fits_2 = client.post("/api/upload", files={"file": ("target_02.fits", fits_bytes_2, "application/octet-stream")})
+    resp_fits_2 = client.post("/api/upload", files={"file": ("target_02.fits", fits_bytes_2, "application/octet-stream")}, headers=headers)
     assert resp_fits_2.status_code == 200, resp_fits_2.text
     data2 = resp_fits_2.json()
     assert data2["telemetry"]["stackCount"] == 2
@@ -335,18 +343,18 @@ def test_upload_universal_formats(client: TestClient) -> None:
     # Reset and test consecutive TIFF sub-exposures
     session.reset()
     tiff_bytes_1 = create_synthetic_frame_bytes(seed=20, shift=(0.0, 0.0), format_="tiff")
-    resp_tiff_1 = client.post("/api/upload", files={"file": ("target_01.tiff", tiff_bytes_1, "image/tiff")})
+    resp_tiff_1 = client.post("/api/upload", files={"file": ("target_01.tiff", tiff_bytes_1, "image/tiff")}, headers=headers)
     assert resp_tiff_1.status_code == 200, resp_tiff_1.text
     assert resp_tiff_1.json()["telemetry"]["stackCount"] == 1
 
     tiff_bytes_2 = create_synthetic_frame_bytes(seed=20, shift=(3.0, -1.5), format_="tiff")
-    resp_tiff_2 = client.post("/api/upload", files={"file": ("target_02.tiff", tiff_bytes_2, "image/tiff")})
+    resp_tiff_2 = client.post("/api/upload", files={"file": ("target_02.tiff", tiff_bytes_2, "image/tiff")}, headers=headers)
     assert resp_tiff_2.status_code == 200, resp_tiff_2.text
     assert resp_tiff_2.json()["telemetry"]["stackCount"] == 2
 
     # Upload JPEG sub-exposure
     jpg_bytes = create_synthetic_frame_bytes(seed=20, shift=(6.0, -3.0), format_="jpg")
-    resp_jpg = client.post("/api/upload", files={"file": ("target_03.jpg", jpg_bytes, "image/jpeg")})
+    resp_jpg = client.post("/api/upload", files={"file": ("target_03.jpg", jpg_bytes, "image/jpeg")}, headers=headers)
     assert resp_jpg.status_code == 200, resp_jpg.text
     assert resp_jpg.json()["telemetry"]["stackCount"] == 3
 
@@ -357,7 +365,7 @@ def test_export_16bit_tiff_after_stack(client: TestClient) -> None:
 
     assert session.stacker.total_frames_processed > 0
 
-    resp = client.get("/api/export")
+    resp = client.get("/api/export", headers=_auth_headers())
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "image/tiff"
     assert "attachment; filename=master_stack_16bit.tiff" in resp.headers["content-disposition"]

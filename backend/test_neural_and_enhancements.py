@@ -364,6 +364,12 @@ def test_network_hardware_alpaca_and_indi_probes() -> None:
 
 def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
     """Validates health check, calibration upload, pairing, reprocess, auto-enhance, exports, and removal of simulation."""
+    from backend.app.auth import auth_manager
+
+    token = auth_manager.get_local_token()
+    assert token is not None
+    auth_headers = {"Authorization": f"Bearer {token}"}
+
     with TestClient(app) as client:
         session.reset()
         session.calibration.clear("all")
@@ -373,22 +379,22 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
         assert health.status_code == 200
         assert health.json()["status"] == "ok"
 
-        no_sim = client.post("/api/simulate/burst", json={"target": "orion"})
+        no_sim = client.post("/api/simulate/burst", json={"target": "orion"}, headers=auth_headers)
         assert no_sim.status_code in (404, 405)
 
         # 1. Pairing Code lifecycle
-        pair_create = client.post("/api/pair/create", json={"targetName": "M42"})
+        pair_create = client.post("/api/pair/create", json={"targetName": "M42"}, headers=auth_headers)
         assert pair_create.status_code == 200
         pair_code = pair_create.json()["code"]
         assert len(pair_code) == 6
 
-        pair_join = client.post("/api/pair/join", json={"code": pair_code, "deviceName": "iPhone 15 Pro", "deviceKind": "phone"})
+        pair_join = client.post("/api/pair/join", json={"code": pair_code, "deviceName": "iPhone 15 Pro", "deviceKind": "phone"}, headers=auth_headers)
         assert pair_join.status_code == 200
         assert pair_join.json()["devices"][0]["name"] == "iPhone 15 Pro"
 
         # 2. Calibration Bank Upload & Status
         dark_bytes = _encode_png_bytes(np.full((240, 240, 3), 0.02, dtype=np.float32))
-        cal_up = client.post("/api/calibration/upload", params={"frame_type": "dark"}, files={"file": ("dark_1.png", dark_bytes, "image/png")})
+        cal_up = client.post("/api/calibration/upload", params={"frame_type": "dark"}, files={"file": ("dark_1.png", dark_bytes, "image/png")}, headers=auth_headers)
         assert cal_up.status_code == 200
         assert cal_up.json()["calibration"]["darkCount"] == 1
 
@@ -401,15 +407,16 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
                 "/api/upload",
                 params={"pair_code": pair_code, "device_name": "iPhone 15 Pro"},
                 files={"file": (f"sub_{idx}.png", raw_bytes, "image/png")},
+                headers=auth_headers,
             )
             assert r.status_code == 200, r.text
 
         # 4. Save Metadata -> check FITS headers include OBJECT / FOCALLEN / RA / DEC
-        meta_resp = client.post("/api/session/metadata", json={"objectName": "M42 Orion", "raHours": 5.588, "decDeg": -5.391, "focalLengthMm": 135.0})
+        meta_resp = client.post("/api/session/metadata", json={"objectName": "M42 Orion", "raHours": 5.588, "decDeg": -5.391, "focalLengthMm": 135.0}, headers=auth_headers)
         assert meta_resp.status_code == 200
 
         # 5. Auto-Enhance & Non-Destructive GHS Reprocess
-        auto_resp = client.post("/api/auto-enhance")
+        auto_resp = client.post("/api/auto-enhance", headers=auth_headers)
         assert auto_resp.status_code == 200
         assert auto_resp.json()["preview"].startswith("data:image/webp;base64,")
 
@@ -420,12 +427,12 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
             "waveletSharpen": 0.2,
             "contrast": 0.15,
             "toneCurve": [[0.0, 0.0], [0.5, 0.65], [1.0, 1.0]],
-        })
+        }, headers=auth_headers)
         assert reproc.status_code == 200
         assert reproc.json()["telemetry"]["neuralProvider"] == neural_engine.provider_name
 
         # 6. Scientific 32-bit FITS & Graded JPEG Export
-        fits_resp = client.get("/api/export", params={"format": "fits"})
+        fits_resp = client.get("/api/export", params={"format": "fits"}, headers=auth_headers)
         assert fits_resp.status_code == 200
         from astropy.io import fits
         with io.BytesIO(fits_resp.content) as buf:
@@ -435,19 +442,19 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
                 assert hdr["OBJECT"] == "M42 Orion"
                 assert float(hdr["FOCALLEN"]) == pytest.approx(135.0, abs=0.2)
 
-        jpg_resp = client.get("/api/export", params={"format": "jpeg", "processed": True})
+        jpg_resp = client.get("/api/export", params={"format": "jpeg", "processed": True}, headers=auth_headers)
         assert jpg_resp.status_code == 200
         assert jpg_resp.headers["content-type"] == "image/jpeg"
 
         # 7. Download Camera Agent endpoint & Reference Preview & Star PSF
-        agent_resp = client.get("/api/download/camera-agent")
+        agent_resp = client.get("/api/download/camera-agent", headers=auth_headers)
         assert agent_resp.status_code == 200
         assert b"AstroLink" in agent_resp.content
 
-        ref_resp = client.get("/api/preview/reference")
+        ref_resp = client.get("/api/preview/reference", headers=auth_headers)
         assert ref_resp.status_code == 200
 
-        inspect_resp = client.get("/api/inspect/star", params={"x": 120, "y": 120})
+        inspect_resp = client.get("/api/inspect/star", params={"x": 120, "y": 120}, headers=auth_headers)
         assert inspect_resp.status_code == 200
         assert "fwhm" in inspect_resp.json()
 
