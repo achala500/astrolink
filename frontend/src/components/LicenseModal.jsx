@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, KeyRound, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import AccessibleDialog from './ui/AccessibleDialog';
 
 // Repository example offline Ed25519 lifetime key from example_license.key
 const EXAMPLE_LIFETIME_KEY =
@@ -78,32 +79,37 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
   const isUnlimited = licenseStatus?.isUnlimited;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div
-        className={`relative w-full max-w-md rounded-2xl p-6 border shadow-2xl space-y-5 ${
-          isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
-        }`}
-      >
-        <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-          <div className="flex items-center gap-2.5">
-            <KeyRound className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight">Ed25519 Offline License</h2>
-              <p className="font-instrument text-[10px] opacity-55">100% Asymmetric Verification · Zero Network Pings</p>
+    <AccessibleDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      isCrimson={isCrimson}
+      panelClassName={`relative w-full max-w-md rounded-2xl p-6 border shadow-2xl space-y-5 ${
+        isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+      }`}
+    >
+      {({ titleId }) => (
+        <>
+          <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+            <div className="flex items-center gap-2.5">
+              <KeyRound className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+              <div>
+                <h2 id={titleId} className="text-sm font-semibold tracking-tight">Ed25519 Offline License</h2>
+                <p className="font-instrument text-[10px] opacity-55">100% Asymmetric Verification · Zero Network Pings</p>
+              </div>
             </div>
+            <button
+              id="license-modal-close"
+              type="button"
+              aria-label="Close license dialog"
+              onClick={() => {
+                soundEngine.playClick();
+                onClose();
+              }}
+              className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            id="license-modal-close"
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onClose();
-            }}
-            className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
         <div className="p-4 rounded-xl border border-white/[0.08] bg-white/[0.02] space-y-1.5">
           <div className="flex items-center justify-between">
@@ -179,7 +185,8 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
             </div>
           </div>
         )}
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }

@@ -15,6 +15,7 @@ import {
   FileCode2,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import AccessibleDialog from './ui/AccessibleDialog';
 
 export default function ExportSheet({
   isOpen,
@@ -114,36 +115,40 @@ export default function ExportSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-auto">
-      <div onClick={onClose} className="absolute inset-0 bg-black/80 backdrop-blur-md" />
+    <AccessibleDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      isCrimson={isCrimson}
+      backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md pointer-events-auto"
+      panelClassName={`relative z-10 w-full max-w-xl rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
+        isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+      }`}
+    >
+      {({ titleId }) => (
+        <>
+          <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
 
-      <div
-        className={`relative z-10 w-full max-w-xl rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
-          isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel text-[#F4F3EF]'
-        }`}
-      >
-        <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
-
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
-              <Download className="w-5 h-5" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
+                <Download className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 id={titleId} className="text-sm font-semibold tracking-tight">Scientific & Photo Master Export</h2>
+                <p className="font-instrument text-[10px] opacity-55">
+                  {isStandalone ? 'On-Device 16-Bit TIFF · Graded PNG & JPEG' : '32-Bit FITS · 16-Bit TIFF · Graded PNG & JPEG'}
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight">Scientific & Photo Master Export</h2>
-              <p className="font-instrument text-[10px] opacity-55">
-                {isStandalone ? 'On-Device 16-Bit TIFF · Graded PNG & JPEG' : '32-Bit FITS · 16-Bit TIFF · Graded PNG & JPEG'}
-              </p>
-            </div>
+            <button
+              type="button"
+              aria-label="Close export dialog"
+              onClick={onClose}
+              className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
@@ -264,7 +269,8 @@ export default function ExportSheet({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }
