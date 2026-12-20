@@ -59,28 +59,28 @@ export default function DynamicIsland({
         title: 'Frame Skipped',
         subtitle: alertMessage,
         icon: Wind,
-        color: isCrimson ? 'text-red-400' : 'text-[#E5A93C]',
+        color: isCrimson ? 'text-red-400' : 'text-accent',
       };
     } else if (lower.includes('cloud') || lower.includes('star count') || lower.includes('alignment')) {
       activeAlert = {
         title: 'Passing Clouds Detected',
         subtitle: alertMessage,
         icon: Cloud,
-        color: isCrimson ? 'text-red-400' : 'text-[#38B2AC]',
+        color: isCrimson ? 'text-red-400' : 'text-secondary',
       };
     } else if (lower.includes('fwhm') || lower.includes('dew') || lower.includes('blur')) {
       activeAlert = {
         title: 'Optics Focus Drift',
         subtitle: alertMessage,
         icon: Eye,
-        color: isCrimson ? 'text-red-400' : 'text-[#E5A93C]',
+        color: isCrimson ? 'text-red-400' : 'text-accent',
       };
     } else {
       activeAlert = {
         title: 'Station Telemetry Notice',
         subtitle: alertMessage,
         icon: AlertTriangle,
-        color: isCrimson ? 'text-red-400' : 'text-[#F4F3EF]',
+        color: isCrimson ? 'text-red-400' : 'text-ink',
       };
     }
   }
@@ -103,7 +103,7 @@ export default function DynamicIsland({
         className={`group relative flex items-center justify-between cursor-pointer select-none px-4 py-2 rounded-full border spring-transition shadow-2xl ${
           isCrimson
             ? 'bg-black/95 border-red-900/50 text-red-400 hover:border-red-600/60'
-            : 'instrument-panel text-[#F4F3EF] hover:border-white/20'
+            : 'instrument-panel text-ink hover:border-line/20'
         } ${expanded ? 'w-[94vw] max-w-xl rounded-2xl p-5' : 'h-10 min-w-[330px] sm:min-w-[440px] max-w-xl'}`}
       >
         {!expanded ? (
@@ -113,21 +113,21 @@ export default function DynamicIsland({
                 {isRunning && (
                   <span
                     className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      isCrimson ? 'bg-red-500' : 'bg-[#E5A93C]'
+                      isCrimson ? 'bg-red-500' : 'bg-accent'
                     }`}
                   />
                 )}
                 <span
                   className={`relative inline-flex rounded-full h-2 w-2 ${
                     !isConnected
-                      ? 'bg-amber-500'
+                      ? 'bg-accent'
                       : isRunning
                         ? isCrimson
                           ? 'bg-red-500'
-                          : 'bg-[#E5A93C]'
+                          : 'bg-accent'
                         : isCrimson
                           ? 'bg-red-700'
-                          : 'bg-[#38B2AC]'
+                          : 'bg-secondary'
                   }`}
                 />
               </span>
@@ -143,7 +143,7 @@ export default function DynamicIsland({
             </div>
 
             <div className="flex items-center gap-1 font-instrument text-[11px]">
-              <Sparkles className={`w-3 h-3 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+              <Sparkles className={`w-3 h-3 ${isCrimson ? 'text-red-400' : 'text-accent'}`} />
               <span className="font-semibold">{snrGain > 0 ? `+${snrGain.toFixed(1)}` : '0.0'}</span>
               <span className="opacity-45 text-[10px]">x</span>
             </div>
@@ -155,7 +155,7 @@ export default function DynamicIsland({
                   fwhm > 0 && fwhm <= 3.2
                     ? isCrimson
                       ? 'text-red-400 font-semibold'
-                      : 'text-[#38B2AC] font-semibold'
+                      : 'text-secondary font-semibold'
                     : 'opacity-75'
                 }
               >
@@ -172,11 +172,11 @@ export default function DynamicIsland({
           </div>
         ) : (
           <div className="w-full flex flex-col gap-4 text-xs">
-            <div className="flex items-center justify-between border-b pb-2.5 border-white/[0.08]">
+            <div className="flex items-center justify-between border-b pb-2.5 border-line/[0.08]">
               <div className="flex items-center gap-2">
                 <span
                   className={`inline-flex rounded-full h-2 w-2 ${
-                    isConnected ? (isCrimson ? 'bg-red-500' : 'bg-[#38B2AC]') : 'bg-amber-400'
+                    isConnected ? (isCrimson ? 'bg-red-500' : 'bg-secondary') : 'bg-accent'
                   }`}
                 />
                 <span className="label-micro font-semibold">
@@ -190,17 +190,17 @@ export default function DynamicIsland({
                     e.stopPropagation();
                     onToggleAudio();
                   }}
-                  className="p-1 rounded-full hover:bg-white/10 transition-colors"
+                  className="p-1 rounded-full hover:bg-surface/10 transition-colors"
                   title="Toggle Tactile Audio"
                 >
                   {audioEnabled ? <Volume2 className="w-3.5 h-3.5 opacity-80" /> : <VolumeX className="w-3.5 h-3.5 opacity-40" />}
                 </button>
-                {isConnected ? <Wifi className="w-3.5 h-3.5 opacity-70" /> : <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
+                {isConnected ? <Wifi className="w-3.5 h-3.5 opacity-70" /> : <WifiOff className="w-3.5 h-3.5 text-accent" />}
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-left">
-              <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+              <div className="p-2.5 rounded-xl bg-surface/[0.03] border border-line/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
                   <Layers className="w-3 h-3" /> Integrated
                 </div>
@@ -210,11 +210,11 @@ export default function DynamicIsland({
                 <div className="text-[10px] opacity-60 font-instrument">{formatDuration(totalExp)} exposure</div>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+              <div className="p-2.5 rounded-xl bg-surface/[0.03] border border-line/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
-                  <Sparkles className="w-3 h-3 text-[#E5A93C]" /> SNR & Quality
+                  <Sparkles className="w-3 h-3 text-accent" /> SNR & Quality
                 </div>
-                <div className="text-sm font-instrument font-semibold text-[#E5A93C]">
+                <div className="text-sm font-instrument font-semibold text-accent">
                   +{snrGain.toFixed(2)}x
                 </div>
                 <div className="text-[10px] opacity-60 font-instrument">
@@ -222,7 +222,7 @@ export default function DynamicIsland({
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+              <div className="p-2.5 rounded-xl bg-surface/[0.03] border border-line/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
                   <Activity className="w-3 h-3" /> Sharpness
                 </div>
@@ -234,7 +234,7 @@ export default function DynamicIsland({
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+              <div className="p-2.5 rounded-xl bg-surface/[0.03] border border-line/[0.07]">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
                   <Cpu className="w-3 h-3" /> Compute & RAM
                 </div>
@@ -244,7 +244,7 @@ export default function DynamicIsland({
                 <div className="text-[10px] opacity-60 font-instrument">Stacker {ramMb} MB (&lt;200 MB)</div>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07] col-span-2">
+              <div className="p-2.5 rounded-xl bg-surface/[0.03] border border-line/[0.07] col-span-2">
                 <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
                   <Compass className="w-3 h-3" /> Observing Site GPS
                 </div>

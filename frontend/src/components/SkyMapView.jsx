@@ -5,6 +5,7 @@ import {
   Compass,
   Crosshair,
   Clock,
+  Flame,
   MapPin,
   Moon,
   Navigation,
@@ -55,6 +56,7 @@ const GALACTIC_POINTS = getGalacticPlanePoints(5);
 
 export default function SkyMapView({
   isCrimson,
+  onToggleCrimson,
   gpsCoords,
   backendUrl,
   mountStatus,
@@ -433,7 +435,13 @@ export default function SkyMapView({
           ctx.stroke();
 
           if (isSel || t.mag <= 6.2 || zoom >= 1.8) {
-            ctx.fillStyle = isSel ? (isCrimson ? '#fca5a5' : '#E5A93C') : 'rgba(244, 243, 239, 0.72)';
+            ctx.fillStyle = isSel
+              ? isCrimson
+                ? '#fca5a5'
+                : '#E5A93C'
+              : isCrimson
+                ? 'rgba(239, 68, 68, 0.72)'
+                : 'rgba(244, 243, 239, 0.72)';
             ctx.font = `${isSel ? '600 ' : ''}10px "JetBrains Mono", monospace`;
             ctx.fillText(t.id, p.x + 9, p.y + 3);
           }
@@ -544,7 +552,7 @@ export default function SkyMapView({
   return (
     <div
       className={`fixed inset-0 z-30 flex flex-col lg:flex-row overflow-hidden ${
-        isCrimson ? 'theme-crimson bg-black text-red-400' : 'bg-black text-[#F4F3EF]'
+        isCrimson ? 'theme-crimson bg-black text-red-400' : 'bg-black text-ink'
       }`}
     >
       {/* Left Interactive Sky Dome Canvas */}
@@ -571,20 +579,20 @@ export default function SkyMapView({
                 soundEngine.playClick();
                 onBack();
               }}
-              className="h-9 px-3.5 rounded-full instrument-panel flex items-center gap-1.5 text-xs font-medium hover:border-white/25"
+              className="h-9 px-3.5 rounded-full instrument-panel flex items-center gap-1.5 text-xs font-medium hover:border-line/25"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back</span>
             </button>
 
             <div className="h-9 px-3 rounded-full instrument-panel hidden sm:flex items-center gap-2.5 font-instrument text-[10px]">
-              <span className="text-[#38B2AC]">LST {lstStr}</span>
+              <span className="text-secondary">LST {lstStr}</span>
               <span className="opacity-45">|</span>
               <span className="opacity-75">
                 {sun.altDeg < -18 ? 'ASTRONOMICAL DARK' : sun.altDeg < 0 ? 'TWILIGHT' : 'DAYLIGHT'}
               </span>
               <span className="opacity-45">|</span>
-              <span className="flex items-center gap-1 text-[#E5A93C]">
+              <span className="flex items-center gap-1 text-accent">
                 <Moon className="w-3 h-3" /> {moon.illuminationPct}%
               </span>
             </div>
@@ -595,10 +603,10 @@ export default function SkyMapView({
               id="skymap-gps-btn"
               type="button"
               onClick={handleRequestGps}
-              className="h-9 px-3 rounded-full instrument-panel flex items-center gap-1.5 text-[11px] hover:border-white/25"
+              className="h-9 px-3 rounded-full instrument-panel flex items-center gap-1.5 text-[11px] hover:border-line/25"
               title="Use Browser GPS Location"
             >
-              <MapPin className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <MapPin className="w-3.5 h-3.5 text-accent" />
               <span className="hidden sm:inline">{site.lat.toFixed(2)}°, {site.lon.toFixed(2)}°</span>
               <span className="opacity-60 text-[10px]">({site.source})</span>
             </button>
@@ -609,19 +617,39 @@ export default function SkyMapView({
               onClick={toggleGyro}
               className={`h-9 px-3 rounded-full border flex items-center gap-1.5 text-[11px] transition-all ${
                 gyroActive
-                  ? 'bg-[#38B2AC] text-black border-[#38B2AC] font-semibold'
-                  : 'instrument-panel hover:border-white/25'
+                  ? 'bg-secondary text-black border-secondary font-semibold'
+                  : 'instrument-panel hover:border-line/25'
               }`}
               title="Sync sky dome to phone gyroscope"
             >
               <Compass className="w-3.5 h-3.5" />
               <span className="hidden md:inline">{gyroActive ? 'Compass Live' : 'Point at Sky'}</span>
             </button>
+
+            {onToggleCrimson && (
+              <button
+                id="skymap-toggle-crimson"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onToggleCrimson();
+                }}
+                className={`h-9 w-9 rounded-full border flex items-center justify-center transition-all active:scale-95 ${
+                  isCrimson
+                    ? 'bg-red-600 text-black border-red-500'
+                    : 'instrument-panel hover:border-line/25 text-ink-secondary hover:text-ink'
+                }`}
+                aria-label="Toggle 656nm Crimson Night Vision"
+                title="Toggle 656nm Crimson Night Vision"
+              >
+                {isCrimson ? <Flame className="w-3.5 h-3.5 fill-current" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
+            )}
           </div>
         </div>
 
         {gyroNotice && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full instrument-panel text-[11px] text-[#E5A93C] font-instrument">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full instrument-panel text-[11px] text-accent font-instrument">
             {gyroNotice}
           </div>
         )}
@@ -630,10 +658,10 @@ export default function SkyMapView({
         <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
           <div className="px-3.5 py-2 rounded-2xl instrument-panel flex flex-wrap items-center gap-3 pointer-events-auto text-xs">
             <div className="flex items-center gap-1.5 font-instrument text-[11px]">
-              <Clock className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <Clock className="w-3.5 h-3.5 text-accent" />
               <span>{obsDate.toTimeString().slice(0, 5)}</span>
               {timeOffsetHrs !== 0 && (
-                <span className="text-[#38B2AC]">({timeOffsetHrs > 0 ? `+${timeOffsetHrs}h` : `${timeOffsetHrs}h`})</span>
+                <span className="text-secondary">({timeOffsetHrs > 0 ? `+${timeOffsetHrs}h` : `${timeOffsetHrs}h`})</span>
               )}
             </div>
             <input
@@ -649,7 +677,7 @@ export default function SkyMapView({
             <button
               type="button"
               onClick={() => setTimeOffsetHrs(0)}
-              className="px-2 py-0.5 rounded bg-white/10 font-instrument text-[10px] hover:bg-white/20"
+              className="px-2 py-0.5 rounded bg-surface/10 font-instrument text-[10px] hover:bg-surface/20"
             >
               NOW
             </button>
@@ -689,9 +717,9 @@ export default function SkyMapView({
       </div>
 
       {/* Right Target Planner & Ephemeris Panel */}
-      <aside className="w-full lg:w-[390px] max-h-[48vh] lg:max-h-full border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-black/95 flex flex-col overflow-hidden">
+      <aside className="w-full lg:w-[390px] max-h-[48vh] lg:max-h-full border-t lg:border-t-0 lg:border-l border-line/[0.08] bg-black/95 flex flex-col overflow-hidden">
         {/* Search & Filter Header */}
-        <div className="p-4 border-b border-white/[0.08] space-y-2.5 flex-shrink-0">
+        <div className="p-4 border-b border-line/[0.08] space-y-2.5 flex-shrink-0">
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-3 top-3 opacity-50" />
             <input
@@ -700,7 +728,7 @@ export default function SkyMapView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search 130+ objects (M42, Andromeda, Veil, Jupiter)..."
-              className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-white/[0.04] border border-white/15 outline-none focus:border-[#E5A93C]"
+              className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-surface/[0.04] border border-line/15 outline-none focus:border-accent"
             />
           </div>
 
@@ -720,8 +748,8 @@ export default function SkyMapView({
                 onClick={() => setFilterMode(f.id)}
                 className={`px-2 py-1 rounded-md font-instrument text-[10px] border transition-all ${
                   filterMode === f.id
-                    ? 'bg-[#E5A93C] text-black border-[#E5A93C] font-semibold'
-                    : 'border-white/10 bg-white/[0.02] opacity-70 hover:opacity-100'
+                    ? 'bg-accent text-black border-accent font-semibold'
+                    : 'border-line/10 bg-surface/[0.02] opacity-70 hover:opacity-100'
                 }`}
               >
                 {f.label}
@@ -737,12 +765,12 @@ export default function SkyMapView({
                 const chosen = SITE_PRESETS[Number(e.target.value)];
                 if (chosen) setSite({ lat: chosen.lat, lon: chosen.lon, source: chosen.label });
               }}
-              className="h-8 px-2 rounded-lg bg-white/[0.04] border border-white/10 text-[11px] outline-none"
+              className="h-8 px-2 rounded-lg bg-surface/[0.04] border border-line/10 text-[11px] outline-none"
               defaultValue=""
             >
               <option value="" disabled>Observatory Presets...</option>
               {SITE_PRESETS.map((p, idx) => (
-                <option key={p.label} value={idx} className="bg-black text-white">
+                <option key={p.label} value={idx} className="bg-black text-ink-strong">
                   {p.label}
                 </option>
               ))}
@@ -752,10 +780,10 @@ export default function SkyMapView({
               aria-label="Lens and Sensor FOV"
               value={lensIdx}
               onChange={(e) => setLensIdx(Number(e.target.value))}
-              className="h-8 px-2 rounded-lg bg-white/[0.04] border border-white/10 text-[11px] outline-none"
+              className="h-8 px-2 rounded-lg bg-surface/[0.04] border border-line/10 text-[11px] outline-none"
             >
               {LENS_PRESETS.map((l, idx) => (
-                <option key={l.label} value={idx} className="bg-black text-white">
+                <option key={l.label} value={idx} className="bg-black text-ink-strong">
                   {l.label}
                 </option>
               ))}
@@ -765,11 +793,11 @@ export default function SkyMapView({
 
         {/* Selected Target Details & 24h Altitude Curve */}
         {selectedTarget && (
-          <div className="p-4 border-b border-white/[0.08] space-y-3 flex-shrink-0 bg-white/[0.015]">
+          <div className="p-4 border-b border-line/[0.08] space-y-3 flex-shrink-0 bg-surface/[0.015]">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-instrument text-xs px-2 py-0.5 rounded bg-[#E5A93C]/20 text-[#E5A93C] font-semibold">
+                  <span className="font-instrument text-xs px-2 py-0.5 rounded bg-accent/20 text-accent font-semibold">
                     {selectedTarget.id}
                   </span>
                   <span className="text-[11px] opacity-65">{selectedTarget.type}</span>
@@ -777,7 +805,7 @@ export default function SkyMapView({
                 <h3 className="text-sm font-semibold mt-1">{selectedTarget.name}</h3>
               </div>
               <div className="text-right font-instrument text-[11px]">
-                <div className={selectedTarget.altDeg >= 25 ? 'text-[#38B2AC] font-semibold' : 'opacity-70'}>
+                <div className={selectedTarget.altDeg >= 25 ? 'text-secondary font-semibold' : 'opacity-70'}>
                   ALT {selectedTarget.altDeg}° · AZ {selectedTarget.azDeg}°
                 </div>
                 <div className="opacity-55 text-[10px]">
@@ -797,11 +825,11 @@ export default function SkyMapView({
 
             {/* 24h Altitude vs Dark Sky Chart */}
             {altProfile && (
-              <div className="rounded-xl bg-black border border-white/[0.07] p-2">
+              <div className="rounded-xl bg-black border border-line/[0.07] p-2">
                 <svg viewBox="0 0 240 56" className="w-full h-14 block">
                   {/* Horizon & 30 deg guideline */}
-                  <line x1="0" y1="42" x2="240" y2="42" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-                  <line x1="0" y1="26" x2="240" y2="26" stroke="rgba(56,178,172,0.22)" strokeDasharray="3 3" />
+                  <line x1="0" y1="42" x2="240" y2="42" stroke="var(--svg-grid-strong)" strokeWidth="1" />
+                  <line x1="0" y1="26" x2="240" y2="26" stroke="var(--svg-alt-ref)" strokeDasharray="3 3" />
                   {altProfile.samples.map((s, idx) =>
                     s.isAstroDark ? (
                       <rect
@@ -810,7 +838,7 @@ export default function SkyMapView({
                         y="0"
                         width={240 / 24}
                         height="42"
-                        fill="rgba(56,178,172,0.08)"
+                        fill="var(--svg-alt-fill)"
                       />
                     ) : null
                   )}
@@ -823,11 +851,11 @@ export default function SkyMapView({
                       })
                       .join(' ')}
                     fill="none"
-                    stroke={isCrimson ? '#ef4444' : '#E5A93C'}
+                    stroke="var(--svg-curve-rgb)"
                     strokeWidth="1.8"
                   />
                   {/* Current time cursor */}
-                  <line x1="120" y1="0" x2="120" y2="56" stroke="rgba(244,243,239,0.5)" strokeDasharray="2 2" />
+                  <line x1="120" y1="0" x2="120" y2="56" stroke="var(--svg-alt-now)" strokeDasharray="2 2" />
                 </svg>
                 <div className="flex justify-between font-instrument text-[9px] opacity-55 mt-1">
                   <span>-12H</span>
@@ -842,7 +870,7 @@ export default function SkyMapView({
             <p className="text-[11px] opacity-75 leading-relaxed">{selectedTarget.note}</p>
 
             {slewFeedback && (
-              <div className="px-3 py-1.5 rounded-lg bg-[#E5A93C]/15 border border-[#E5A93C]/35 text-[11px] font-instrument text-[#E5A93C]">
+              <div className="px-3 py-1.5 rounded-lg bg-accent/15 border border-accent/35 text-[11px] font-instrument text-accent">
                 {slewFeedback}
               </div>
             )}
@@ -863,7 +891,7 @@ export default function SkyMapView({
                     siteLon: site.lon,
                   });
                 }}
-                className="flex-1 h-9 px-3 rounded-full bg-[#E5A93C] text-black font-semibold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 hover:bg-[#efc064]"
+                className="flex-1 h-9 px-3 rounded-full bg-accent text-black font-semibold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 hover:bg-accent-hover"
               >
                 <Crosshair className="w-3.5 h-3.5" />
                 <span>Track in Studio</span>
@@ -890,10 +918,10 @@ export default function SkyMapView({
                   }
                   onOpenCamera();
                 }}
-                className="h-9 px-3 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] text-[11px] font-medium flex items-center gap-1.5"
+                className="h-9 px-3 rounded-full border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.1] text-[11px] font-medium flex items-center gap-1.5"
                 title="Open Phone Camera on this Target"
               >
-                <Camera className="w-3.5 h-3.5 text-[#38B2AC]" />
+                <Camera className="w-3.5 h-3.5 text-secondary" />
                 <span>Shoot</span>
               </button>
 
@@ -902,7 +930,7 @@ export default function SkyMapView({
                   id="skymap-slew-btn"
                   type="button"
                   onClick={handleSlewMount}
-                  className="h-9 px-3 rounded-full border border-[#38B2AC]/45 bg-[#38B2AC]/15 text-[#38B2AC] text-[11px] font-semibold flex items-center gap-1"
+                  className="h-9 px-3 rounded-full border border-secondary/45 bg-secondary/15 text-secondary text-[11px] font-semibold flex items-center gap-1"
                 >
                   <Navigation className="w-3.5 h-3.5" />
                   <span>GoTo</span>
@@ -913,19 +941,19 @@ export default function SkyMapView({
         )}
 
         {/* Filtered Catalog List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
+        <div className="flex-1 overflow-y-auto divide-y divide-line/[0.06]">
           {filteredTargets.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => centerOnTarget(item)}
               className={`w-full px-4 py-2.5 flex items-center justify-between text-left transition-colors ${
-                selectedId === item.id ? 'bg-[#E5A93C]/12' : 'hover:bg-white/[0.04]'
+                selectedId === item.id ? 'bg-accent/12' : 'hover:bg-surface/[0.04]'
               }`}
             >
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-instrument text-xs font-semibold text-[#E5A93C]">{item.id}</span>
+                  <span className="font-instrument text-xs font-semibold text-accent">{item.id}</span>
                   <span className="text-xs font-medium">{item.name}</span>
                 </div>
                 <div className="text-[10px] opacity-55">
@@ -933,7 +961,7 @@ export default function SkyMapView({
                 </div>
               </div>
               <div className="text-right font-instrument text-[10px]">
-                <div className={item.altDeg > 20 ? 'text-[#38B2AC]' : 'opacity-50'}>
+                <div className={item.altDeg > 20 ? 'text-secondary' : 'opacity-50'}>
                   <Sparkles className="w-2.5 h-2.5 inline mr-1" />
                   {item.altDeg}° ALT
                 </div>

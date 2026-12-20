@@ -119,14 +119,14 @@ export default function ExportSheet({
 
       <div
         className={`relative z-10 w-full max-w-xl rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
-          isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+          isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel text-ink'
         }`}
       >
         <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
+            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-surface/[0.06] text-accent'}`}>
               <Download className="w-5 h-5" />
             </div>
             <div>
@@ -139,35 +139,35 @@ export default function ExportSheet({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            className="p-2 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+          <div className="p-3 rounded-xl bg-surface/[0.02] border border-line/[0.07]">
             <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
               <Layers className="w-3 h-3" /> Subs
             </div>
             <div className="text-sm font-instrument font-semibold">{stackCount}</div>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+          <div className="p-3 rounded-xl bg-surface/[0.02] border border-line/[0.07]">
             <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
               <Clock className="w-3 h-3" /> Integration
             </div>
             <div className="text-sm font-instrument font-semibold">{formatDuration(totalExp)}</div>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+          <div className="p-3 rounded-xl bg-surface/[0.02] border border-line/[0.07]">
             <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
-              <Sparkles className="w-3 h-3 text-[#E5A93C]" /> SNR Boost
+              <Sparkles className="w-3 h-3 text-accent" /> SNR Boost
             </div>
-            <div className="text-sm font-instrument font-semibold text-[#E5A93C]">+{snrGain.toFixed(1)}x</div>
+            <div className="text-sm font-instrument font-semibold text-accent">+{snrGain.toFixed(1)}x</div>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07]">
+          <div className="p-3 rounded-xl bg-surface/[0.02] border border-line/[0.07]">
             <div className="label-micro opacity-55 flex items-center gap-1 mb-1">
               <Activity className="w-3 h-3" /> Median FWHM
             </div>
@@ -175,7 +175,7 @@ export default function ExportSheet({
           </div>
         </div>
 
-        <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/[0.07] text-xs">
+        <div className="flex items-center justify-between p-3 rounded-xl bg-surface/[0.02] border border-line/[0.07] text-xs">
           <div className="flex items-center gap-2 opacity-75">
             <Compass className="w-4 h-4" />
             <span>Observing Site Coordinates</span>
@@ -186,7 +186,7 @@ export default function ExportSheet({
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-xl border border-[#D93829]/40 bg-[#D93829]/10 text-xs text-[#fca5a5] font-instrument">
+          <div className="p-3 rounded-xl border border-danger/40 bg-danger/10 text-xs text-danger-soft font-instrument">
             {errorMsg}
           </div>
         )}
@@ -200,10 +200,10 @@ export default function ExportSheet({
             onClick={() => triggerDownload('tiff', 'tiff', false, `AstroLink_Master_Linear16_${Date.now()}.tiff`)}
             className={`w-full h-12 rounded-full flex items-center justify-between px-5 font-semibold text-xs tracking-wider uppercase transition-all active:scale-98 disabled:opacity-40 ${
               completedJob === 'tiff'
-                ? 'bg-[#38B2AC] text-black'
+                ? 'bg-secondary text-black'
                 : isCrimson
                   ? 'bg-red-600 text-black hover:bg-red-500'
-                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                  : 'bg-accent text-black hover:bg-accent-hover'
             }`}
           >
             <span className="flex items-center gap-2">
@@ -220,7 +220,7 @@ export default function ExportSheet({
               type="button"
               disabled={!!activeJob || stackCount === 0}
               onClick={() => triggerDownload('png', 'png', true, `AstroLink_Edited_${Date.now()}.png`)}
-              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+              className="h-11 px-4 rounded-xl border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
             >
               {activeJob === 'png' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
               <span>{completedJob === 'png' ? 'Saved PNG' : 'Edited PNG'}</span>
@@ -231,7 +231,7 @@ export default function ExportSheet({
               type="button"
               disabled={!!activeJob || stackCount === 0}
               onClick={() => triggerDownload('jpeg', 'jpeg', true, `AstroLink_Edited_${Date.now()}.jpg`)}
-              className="h-11 px-4 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+              className="h-11 px-4 rounded-xl border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.08] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
             >
               {activeJob === 'jpeg' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
               <span>{completedJob === 'jpeg' ? 'Saved JPEG' : 'Edited JPEG'}</span>
@@ -245,7 +245,7 @@ export default function ExportSheet({
               type="button"
               disabled={!!activeJob || stackCount === 0 || isStandalone}
               onClick={() => triggerDownload('fits', 'fits', true, `AstroLink_Master_32bit_${Date.now()}.fits`)}
-              className="h-11 px-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+              className="h-11 px-4 rounded-xl border border-line/10 bg-surface/[0.02] hover:bg-surface/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
               title={isStandalone ? '32-bit FITS export requires connecting a cloud/local Python backend' : 'Export 32-bit FITS with WCS/Target headers'}
             >
               {activeJob === 'fits' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCode2 className="w-4 h-4" />}
@@ -257,7 +257,7 @@ export default function ExportSheet({
               type="button"
               disabled={!previewUrl || !!activeJob}
               onClick={handleShareWebp}
-              className="h-11 px-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
+              className="h-11 px-4 rounded-xl border border-line/10 bg-surface/[0.02] hover:bg-surface/[0.06] flex items-center justify-center gap-2 text-xs font-medium disabled:opacity-40"
             >
               {activeJob === 'share' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
               <span>Share WebP Preview</span>

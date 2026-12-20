@@ -658,6 +658,7 @@ export default function App() {
     return (
       <SkyMapView
         isCrimson={isCrimson}
+        onToggleCrimson={toggleCrimson}
         gpsCoords={gpsCoords}
         backendUrl={httpUrl}
         mountStatus={telemetry.mount}
@@ -684,6 +685,7 @@ export default function App() {
     return (
       <PhoneCameraCapture
         isCrimson={isCrimson}
+        onToggleCrimson={toggleCrimson}
         pairCode={initialParams.pair || telemetry.pairing?.activeCode}
         activeTargetName={telemetry.sessionMetadata?.objectName}
         onBack={() => setActiveView('studio')}

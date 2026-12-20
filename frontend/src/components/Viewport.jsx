@@ -551,9 +551,9 @@ export default function Viewport({
                   soundEngine.playClick();
                   if (onOpenPhoneCamera) onOpenPhoneCamera();
                 }}
-                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+                className="h-10 px-3 rounded-xl border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
               >
-                <Camera className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <Camera className="w-3.5 h-3.5 text-accent" />
                 <span>Phone Camera</span>
               </button>
 
@@ -564,9 +564,9 @@ export default function Viewport({
                   soundEngine.playClick();
                   if (onToggleFolderWatch) onToggleFolderWatch();
                 }}
-                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+                className="h-10 px-3 rounded-xl border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-[#38B2AC]" />
+                <FolderOpen className="w-3.5 h-3.5 text-secondary" />
                 <span>Watch Folder</span>
               </button>
 
@@ -577,9 +577,9 @@ export default function Viewport({
                   soundEngine.playClick();
                   if (onOpenSkyMap) onOpenSkyMap();
                 }}
-                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+                className="h-10 px-3 rounded-xl border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
               >
-                <Compass className="w-3.5 h-3.5 text-[#38B2AC]" />
+                <Compass className="w-3.5 h-3.5 text-secondary" />
                 <span>Sky Map</span>
               </button>
 
@@ -590,9 +590,9 @@ export default function Viewport({
                   soundEngine.playClick();
                   if (onOpenConnections) onOpenConnections();
                 }}
-                className="h-10 px-3 rounded-xl border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
+                className="h-10 px-3 rounded-xl border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.09] text-xs font-medium flex items-center justify-center gap-1.5 transition-all"
               >
-                <Smartphone className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <Smartphone className="w-3.5 h-3.5 text-accent" />
                 <span>Pair Phone / Mount</span>
               </button>
             </div>
@@ -605,7 +605,7 @@ export default function Viewport({
                 fileInputRef.current?.click();
               }}
               className={`w-full h-11 rounded-full text-xs font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-2 transition-all active:scale-95 ${
-                isCrimson ? 'bg-red-600 text-black' : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                isCrimson ? 'bg-red-600 text-black' : 'bg-accent text-black hover:bg-accent-hover'
               }`}
             >
               <UploadCloud className="w-4 h-4" />
@@ -617,8 +617,8 @@ export default function Viewport({
 
       {/* Drag & Drop Visual Drop Zone Overlay */}
       {isDragOver && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/85 border-2 border-dashed border-[#E5A93C] backdrop-blur-md">
-          <UploadCloud className="w-14 h-14 text-[#E5A93C] mb-3" />
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/85 border-2 border-dashed border-accent backdrop-blur-md">
+          <UploadCloud className="w-14 h-14 text-accent mb-3" />
           <h2 className="font-serif-display text-2xl mb-1">Drop Sub-Exposures to Stack</h2>
           <p className="font-instrument text-xs opacity-70">FITS · CR2/CR3 · NEF · ARW · DNG · 16-BIT TIFF · PNG</p>
         </div>
@@ -628,12 +628,12 @@ export default function Viewport({
       {uploadStatus && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full border instrument-panel flex items-center gap-3 text-xs">
           {uploadStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
+            <CheckCircle2 className="w-4 h-4 text-secondary" />
           ) : (
-            <Loader2 className="w-4 h-4 text-[#E5A93C] animate-spin" />
+            <Loader2 className="w-4 h-4 text-accent animate-spin" />
           )}
           <span className="font-instrument">{uploadStatus.text}</span>
-          <span className="font-instrument font-semibold text-[#E5A93C]">{uploadStatus.progress}%</span>
+          <span className="font-instrument font-semibold text-accent">{uploadStatus.progress}%</span>
         </div>
       )}
 
@@ -650,7 +650,7 @@ export default function Viewport({
             onChange={(e) => setSplitPct(Number(e.target.value))}
             className="precision-slider w-32"
           />
-          <span className={isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}>MASTER ({stackCount})</span>
+          <span className={isCrimson ? 'text-red-400' : 'text-accent'}>MASTER ({stackCount})</span>
         </div>
       )}
 
@@ -667,7 +667,7 @@ export default function Viewport({
             soundEngine.playClick();
             fitToScreen();
           }}
-          className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
+          className="p-2.5 rounded-full instrument-panel hover:border-line/25 transition-all active:scale-90"
           title="Fit & Center Screen"
         >
           <Maximize2 className="w-4 h-4" />
@@ -680,7 +680,7 @@ export default function Viewport({
             setTransform((prev) => ({ ...prev, scale: Math.min(prev.scale * 1.4, 32) }));
             soundEngine.playClick();
           }}
-          className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
+          className="p-2.5 rounded-full instrument-panel hover:border-line/25 transition-all active:scale-90"
           title="Zoom In"
         >
           <ZoomIn className="w-4 h-4" />
@@ -693,7 +693,7 @@ export default function Viewport({
             setTransform((prev) => ({ ...prev, scale: Math.max(prev.scale * 0.7, 0.1) }));
             soundEngine.playClick();
           }}
-          className="p-2.5 rounded-full instrument-panel hover:border-white/25 transition-all active:scale-90"
+          className="p-2.5 rounded-full instrument-panel hover:border-line/25 transition-all active:scale-90"
           title="Zoom Out"
         >
           <ZoomOut className="w-4 h-4" />
@@ -711,8 +711,8 @@ export default function Viewport({
             splitActive
               ? isCrimson
                 ? 'bg-red-600 text-black border-red-500'
-                : 'bg-[#E5A93C] text-black border-[#E5A93C]'
-              : 'instrument-panel hover:border-white/25'
+                : 'bg-accent text-black border-accent'
+              : 'instrument-panel hover:border-line/25'
           }`}
           title="Split Wipe: Frame #1 vs Neural Master"
         >
@@ -731,8 +731,8 @@ export default function Viewport({
             showTiltGrid
               ? isCrimson
                 ? 'bg-red-600 text-black border-red-500'
-                : 'bg-[#38B2AC] text-black border-[#38B2AC]'
-              : 'instrument-panel hover:border-white/25'
+                : 'bg-secondary text-black border-secondary'
+              : 'instrument-panel hover:border-line/25'
           }`}
           title="3x3 Optical Tilt / FWHM Sensor Grid"
         >
@@ -749,7 +749,7 @@ export default function Viewport({
           className={`p-2.5 rounded-full border transition-all active:scale-90 ${
             isCrimson
               ? 'bg-red-950/60 border-red-700/60 text-red-300'
-              : 'bg-[#E5A93C]/15 border-[#E5A93C]/40 text-[#E5A93C] hover:bg-[#E5A93C]/25'
+              : 'bg-accent/15 border-accent/40 text-accent hover:bg-accent/25'
           }`}
           title="Upload RAW / FITS / TIFF Sub-Exposures"
         >
@@ -761,12 +761,12 @@ export default function Viewport({
       {targetPoint && showLoupe && (
         <div
           className={`absolute bottom-24 left-4 z-40 p-4 rounded-2xl border shadow-2xl flex flex-col gap-3 max-w-xs ${
-            isCrimson ? 'bg-black/95 border-red-700/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+            isCrimson ? 'bg-black/95 border-red-700/60 text-red-400' : 'instrument-panel text-ink'
           }`}
         >
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-1.5">
-              <Crosshair className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+              <Crosshair className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-500' : 'text-accent'}`} />
               <span className="label-micro font-semibold">STAR PSF INSPECTOR (8X)</span>
             </div>
             <button
@@ -777,21 +777,21 @@ export default function Viewport({
                 if (onClearStarPsf) onClearStarPsf();
                 soundEngine.playClick();
               }}
-              className="p-1 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100"
+              className="p-1 rounded-full hover:bg-surface/10 opacity-70 hover:opacity-100"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
           <div className="flex items-center gap-3.5">
-            <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-white/15 bg-black flex-shrink-0">
+            <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-line/15 bg-black flex-shrink-0">
               <canvas ref={loupeCanvasRef} width={112} height={112} className="w-full h-full block" />
             </div>
 
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-instrument text-[10px]">
               <div>
                 <span className="opacity-50 block">FWHM</span>
-                <span className={`text-xs font-bold ${isSharp ? 'text-[#38B2AC]' : 'text-[#E5A93C]'}`}>
+                <span className={`text-xs font-bold ${isSharp ? 'text-secondary' : 'text-accent'}`}>
                   {loadingPsf ? '...' : `${(starPsf?.fwhm ?? fwhm ?? 0).toFixed(2)}px`}
                 </span>
               </div>
@@ -818,14 +818,14 @@ export default function Viewport({
 
           {/* Radial Flux vs Theoretical Gaussian Fit */}
           {psfPaths.measPath && (
-            <div className="pt-1 border-t border-white/[0.08] space-y-1">
+            <div className="pt-1 border-t border-line/[0.08] space-y-1">
               <div className="flex justify-between font-instrument text-[9px] opacity-60">
                 <span>RADIAL PSF FLUX</span>
                 <span>DASHED: GAUSSIAN FIT</span>
               </div>
-              <svg viewBox="0 0 180 48" className="w-full h-11 rounded-lg bg-black/70 border border-white/[0.06]">
-                <path d={psfPaths.fitPath} fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.2" strokeDasharray="3 3" />
-                <path d={psfPaths.measPath} fill="none" stroke={isCrimson ? '#ef4444' : '#E5A93C'} strokeWidth="1.8" />
+              <svg viewBox="0 0 180 48" className="w-full h-11 rounded-lg bg-black/70 border border-line/[0.06]">
+                <path d={psfPaths.fitPath} fill="none" stroke="var(--svg-fit-stroke)" strokeWidth="1.2" strokeDasharray="3 3" />
+                <path d={psfPaths.measPath} fill="none" stroke="var(--svg-curve-rgb)" strokeWidth="1.8" />
               </svg>
             </div>
           )}

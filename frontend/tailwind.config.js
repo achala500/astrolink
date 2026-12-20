@@ -9,6 +9,26 @@ export default {
     extend: {
       colors: {
         oled: '#000000',
+        surface: 'rgb(var(--token-surface-rgb) / <alpha-value>)',
+        line: 'rgb(var(--token-border-rgb) / <alpha-value>)',
+        ink: {
+          DEFAULT: 'rgb(var(--token-ink-rgb) / <alpha-value>)',
+          strong: 'rgb(var(--token-ink-strong-rgb) / <alpha-value>)',
+          secondary: 'rgb(var(--token-ink-secondary-rgb) / <alpha-value>)',
+        },
+        accent: {
+          DEFAULT: 'rgb(var(--token-accent-rgb) / <alpha-value>)',
+          hover: 'rgb(var(--token-accent-hover-rgb) / <alpha-value>)',
+        },
+        secondary: 'rgb(var(--token-secondary-rgb) / <alpha-value>)',
+        danger: {
+          DEFAULT: 'rgb(var(--token-danger-rgb) / <alpha-value>)',
+          hover: 'rgb(var(--token-danger-hover-rgb) / <alpha-value>)',
+          soft: 'rgb(var(--token-danger-soft-rgb) / <alpha-value>)',
+          ink: 'rgb(var(--token-on-danger-rgb) / <alpha-value>)',
+        },
+        info: 'rgb(var(--token-info-rgb) / <alpha-value>)',
+        'qr-card': 'rgb(var(--token-qr-bg-rgb) / <alpha-value>)',
         astro: {
           dark: '#030712',
           surface: '#0B0F19',

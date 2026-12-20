@@ -224,13 +224,13 @@ export default function CameraModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
       <div
         className={`relative w-full max-w-xl rounded-2xl p-6 border shadow-2xl max-h-[90vh] flex flex-col ${
-          isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+          isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-ink'
         }`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] flex-shrink-0">
+        <div className="flex items-center justify-between pb-4 border-b border-line/[0.08] flex-shrink-0">
           <div className="flex items-center gap-2.5">
-            <Camera className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+            <Camera className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-accent'}`} />
             <div>
               <h2 className="text-sm font-semibold tracking-tight">Devices, Calibration & Cloud Hub</h2>
               <p className="font-instrument text-[10px] opacity-55">
@@ -244,14 +244,14 @@ export default function CameraModal({
               soundEngine.playClick();
               onClose();
             }}
-            className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            className="p-1.5 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* 5 Real Connection Tabs */}
-        <div className="flex flex-wrap gap-1.5 my-4 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07] flex-shrink-0">
+        <div className="flex flex-wrap gap-1.5 my-4 p-1 rounded-xl bg-surface/[0.03] border border-line/[0.07] flex-shrink-0">
           {[
             { id: 'phone', label: 'Phone & QR', icon: Smartphone },
             { id: 'usb', label: 'USB & Bridge', icon: Usb },
@@ -273,7 +273,7 @@ export default function CameraModal({
                   activeTab === tab.id
                     ? isCrimson
                       ? 'bg-red-600 text-black'
-                      : 'bg-[#F4F3EF] text-black'
+                      : 'bg-ink text-black'
                     : 'opacity-65 hover:opacity-100'
                 }`}
               >
@@ -287,16 +287,16 @@ export default function CameraModal({
         {/* Tab 1: Phone Camera & QR Pairing */}
         {activeTab === 'phone' && (
           <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
-            <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] flex flex-col sm:flex-row items-center gap-4">
+            <div className="p-4 rounded-xl bg-surface/[0.03] border border-line/[0.08] flex flex-col sm:flex-row items-center gap-4">
               {/* Crisp Offline QR Code SVG */}
-              <div className="p-2.5 rounded-xl bg-white flex-shrink-0">
+              <div className="p-2.5 rounded-xl bg-qr-card flex-shrink-0">
                 <svg
                   id="qr-pairing-svg"
                   viewBox={`0 0 ${qrMatrix.length} ${qrMatrix.length}`}
                   className="w-28 h-28 block"
                   shapeRendering="crispEdges"
                 >
-                  <rect x="0" y="0" width={qrMatrix.length} height={qrMatrix.length} fill="#ffffff" />
+                  <rect x="0" y="0" width={qrMatrix.length} height={qrMatrix.length} fill="var(--qr-surface)" />
                   {qrMatrix.map((row, r) =>
                     row.map((val, c) =>
                       val ? <rect key={`${r}-${c}`} x={c} y={r} width="1" height="1" fill="#000000" /> : null
@@ -308,7 +308,7 @@ export default function CameraModal({
               <div className="space-y-2.5 flex-1">
                 <div className="flex items-center justify-between">
                   <span className="label-micro opacity-60">SCAN TO SHOOT FROM PHONE</span>
-                  <span className="px-2 py-0.5 rounded bg-[#E5A93C]/20 text-[#E5A93C] font-instrument text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-accent/20 text-accent font-instrument text-[10px]">
                     CODE {effectivePairCode}
                   </span>
                 </div>
@@ -319,7 +319,7 @@ export default function CameraModal({
                   <button
                     type="button"
                     onClick={handleGeneratePairCode}
-                    className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-lg border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.09] text-[11px] flex items-center gap-1"
                   >
                     <QrCode className="w-3.5 h-3.5" /> New Code
                   </button>
@@ -330,7 +330,7 @@ export default function CameraModal({
                       setCopiedUrl(true);
                       setTimeout(() => setCopiedUrl(false), 2000);
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-lg border border-line/15 bg-surface/[0.04] hover:bg-surface/[0.09] text-[11px] flex items-center gap-1"
                   >
                     <Copy className="w-3.5 h-3.5" /> {copiedUrl ? 'Copied' : 'Copy Link'}
                   </button>
@@ -341,7 +341,7 @@ export default function CameraModal({
                       onClose();
                       onOpenPhoneCamera();
                     }}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#E5A93C] text-black font-semibold text-[11px] flex items-center gap-1"
+                    className="px-3.5 py-1.5 rounded-lg bg-accent text-black font-semibold text-[11px] flex items-center gap-1"
                   >
                     <Camera className="w-3.5 h-3.5" /> Open Phone Camera Here
                   </button>
@@ -353,9 +353,9 @@ export default function CameraModal({
               <div className="space-y-1.5">
                 <div className="label-micro opacity-60">CONNECTED MOBILE / BRIDGE NODES</div>
                 {pairingStatus.devices.map((d, idx) => (
-                  <div key={idx} className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.07] flex items-center justify-between">
+                  <div key={idx} className="p-2.5 rounded-xl bg-surface/[0.02] border border-line/[0.07] flex items-center justify-between">
                     <span className="font-medium">{d.name}</span>
-                    <span className="font-instrument text-[10px] text-[#38B2AC]">
+                    <span className="font-instrument text-[10px] text-secondary">
                       {d.framesSent ? `${d.framesSent} frames` : 'LINKED'}
                     </span>
                   </div>
@@ -374,7 +374,7 @@ export default function CameraModal({
                 type="button"
                 onClick={scanCameras}
                 disabled={isScanning || isStandalone}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-white/10 border border-white/10 disabled:opacity-40"
+                className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] bg-surface/5 hover:bg-surface/10 border border-line/10 disabled:opacity-40"
               >
                 <RefreshCw className={`w-3 h-3 ${isScanning ? 'animate-spin' : ''}`} />
                 <span>Re-scan USB</span>
@@ -384,9 +384,9 @@ export default function CameraModal({
             {detectedCameras.length > 0 ? (
               <div className="space-y-2">
                 {detectedCameras.map((cam, idx) => (
-                  <div key={idx} className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between">
+                  <div key={idx} className="p-3 rounded-xl bg-surface/[0.03] border border-line/[0.08] flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
+                      <CheckCircle2 className="w-4 h-4 text-secondary" />
                       <div>
                         <div className="font-semibold">{cam.name}</div>
                         <div className="font-instrument text-[10px] opacity-60">
@@ -394,15 +394,15 @@ export default function CameraModal({
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded font-instrument text-[10px] bg-[#38B2AC]/15 text-[#38B2AC]">
+                    <span className="px-2 py-0.5 rounded font-instrument text-[10px] bg-secondary/15 text-secondary">
                       READY
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl bg-[#E5A93C]/10 border border-[#E5A93C]/30 space-y-1">
-                <div className="flex items-center gap-2 font-semibold text-[#E5A93C]">
+              <div className="p-3.5 rounded-xl bg-accent/10 border border-accent/30 space-y-1">
+                <div className="flex items-center gap-2 font-semibold text-accent">
                   <AlertCircle className="w-4 h-4" />
                   <span>{isStandalone ? 'Running in Cloud Browser Mode' : 'No Direct USB Camera Attached'}</span>
                 </div>
@@ -414,14 +414,14 @@ export default function CameraModal({
               </div>
             )}
 
-            <div className="p-3.5 rounded-xl bg-black border border-white/10 space-y-2 font-instrument text-[11px]">
+            <div className="p-3.5 rounded-xl bg-black border border-line/10 space-y-2 font-instrument text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="text-[#38B2AC]">MULTI-OS USB BRIDGE COMMAND</span>
+                <span className="text-secondary">MULTI-OS USB BRIDGE COMMAND</span>
                 {!isStandalone && (
                   <a
                     href={`${backendUrl || ''}/api/download/camera-agent`}
                     download="astrolink_camera_agent.py"
-                    className="flex items-center gap-1 text-[#E5A93C] hover:underline"
+                    className="flex items-center gap-1 text-accent hover:underline"
                   >
                     <Download className="w-3 h-3" /> Download Script
                   </a>
@@ -437,10 +437,10 @@ export default function CameraModal({
         {/* Tab 3: Live Folder Watcher & Real Calibration Frames */}
         {activeTab === 'folder' && (
           <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
-            <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-2.5">
+            <div className="p-4 rounded-xl bg-surface/[0.03] border border-line/[0.08] space-y-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 font-semibold">
-                  <HardDrive className="w-4 h-4 text-[#38B2AC]" />
+                  <HardDrive className="w-4 h-4 text-secondary" />
                   <span>Browser Hot-Folder Auto-Stacker</span>
                 </div>
                 <button
@@ -448,7 +448,7 @@ export default function CameraModal({
                   type="button"
                   onClick={onToggleFolderWatch}
                   className={`px-3.5 py-1.5 rounded-full text-[11px] font-semibold ${
-                    folderWatchActive ? 'bg-[#D93829] text-white' : 'bg-[#38B2AC] text-black'
+                    folderWatchActive ? 'bg-danger text-danger-ink' : 'bg-secondary text-black'
                   }`}
                 >
                   {folderWatchActive ? 'Stop Watching' : 'Pick Capture Folder'}
@@ -461,14 +461,14 @@ export default function CameraModal({
             </div>
 
             {/* Real Master Calibration Frame Bank */}
-            <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+            <div className="p-4 rounded-xl bg-surface/[0.03] border border-line/[0.08] space-y-3">
               <div className="flex items-center justify-between">
                 <span className="label-micro opacity-65">CALIBRATION FRAMES (SUBTRACTED PRE-STACK)</span>
                 {(calDark > 0 || calFlat > 0 || calBias > 0) && (
                   <button
                     type="button"
                     onClick={() => onClearCalibration('all')}
-                    className="text-[10px] font-instrument text-[#fca5a5] hover:underline flex items-center gap-1"
+                    className="text-[10px] font-instrument text-danger-soft hover:underline flex items-center gap-1"
                   >
                     <Trash2 className="w-3 h-3" /> Clear All
                   </button>
@@ -483,11 +483,11 @@ export default function CameraModal({
                 ].map((cal) => (
                   <label
                     key={cal.id}
-                    className="p-3 rounded-xl border border-white/10 bg-black/60 hover:border-white/25 cursor-pointer flex flex-col gap-1"
+                    className="p-3 rounded-xl border border-line/10 bg-black/60 hover:border-line/25 cursor-pointer flex flex-col gap-1"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold">{cal.label}</span>
-                      <span className="font-instrument text-[10px] text-[#E5A93C]">{cal.count}</span>
+                      <span className="font-instrument text-[10px] text-accent">{cal.count}</span>
                     </div>
                     <span className="text-[10px] opacity-55">{cal.hint}</span>
                     <input
@@ -510,7 +510,7 @@ export default function CameraModal({
         {/* Tab 4: ASCOM Alpaca & INDI Telescope Mounts */}
         {activeTab === 'mount' && (
           <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
-            <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+            <div className="p-4 rounded-xl bg-surface/[0.03] border border-line/[0.08] space-y-3">
               <div className="flex gap-2">
                 {['alpaca', 'indi'].map((p) => (
                   <button
@@ -521,7 +521,7 @@ export default function CameraModal({
                       setNetPort(p === 'alpaca' ? '11111' : '7624');
                     }}
                     className={`flex-1 py-1.5 rounded-lg font-instrument text-[11px] uppercase border ${
-                      netProtocol === p ? 'bg-[#E5A93C] text-black border-[#E5A93C] font-semibold' : 'border-white/10 opacity-65'
+                      netProtocol === p ? 'bg-accent text-black border-accent font-semibold' : 'border-line/10 opacity-65'
                     }`}
                   >
                     {p === 'alpaca' ? 'ASCOM Alpaca (:11111)' : 'INDI Server (:7624)'}
@@ -535,14 +535,14 @@ export default function CameraModal({
                   value={netHost}
                   onChange={(e) => setNetHost(e.target.value)}
                   placeholder="Host IP (e.g. 192.168.4.1)"
-                  className="col-span-2 h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none"
+                  className="col-span-2 h-9 px-3 rounded-lg bg-black border border-line/15 font-instrument text-xs outline-none"
                 />
                 <input
                   type="number"
                   value={netPort}
                   onChange={(e) => setNetPort(e.target.value)}
                   placeholder="Port"
-                  className="h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none"
+                  className="h-9 px-3 rounded-lg bg-black border border-line/15 font-instrument text-xs outline-none"
                 />
               </div>
 
@@ -551,13 +551,13 @@ export default function CameraModal({
                 type="button"
                 onClick={handleProbeNetwork}
                 disabled={probingNet}
-                className="w-full h-9 rounded-full bg-[#38B2AC] text-black font-semibold text-xs uppercase tracking-wider"
+                className="w-full h-9 rounded-full bg-secondary text-black font-semibold text-xs uppercase tracking-wider"
               >
                 {probingNet ? 'Scanning Observatory Network...' : 'Scan for Telescopes & Focuser'}
               </button>
 
               {probeResult && (
-                <div className="p-3 rounded-xl bg-black/80 border border-white/10 space-y-2">
+                <div className="p-3 rounded-xl bg-black/80 border border-line/10 space-y-2">
                   {probeResult.reachable ? (
                     probeResult.devices?.length ? (
                       probeResult.devices.map((dev, idx) => (
@@ -570,7 +570,7 @@ export default function CameraModal({
                             <button
                               type="button"
                               onClick={() => handleConnectMount(dev.deviceNumber)}
-                              className="px-3 py-1 rounded-lg bg-[#E5A93C] text-black font-semibold text-[10px]"
+                              className="px-3 py-1 rounded-lg bg-accent text-black font-semibold text-[10px]"
                             >
                               Connect GoTo
                             </button>
@@ -581,13 +581,13 @@ export default function CameraModal({
                       <div className="text-[11px] opacity-75">Server reachable, zero devices configured yet.</div>
                     )
                   ) : (
-                    <div className="text-[11px] text-[#fca5a5] font-instrument">{probeResult.error}</div>
+                    <div className="text-[11px] text-danger-soft font-instrument">{probeResult.error}</div>
                   )}
                 </div>
               )}
 
               {mountStatus?.connected && (
-                <div className="p-3 rounded-xl bg-[#38B2AC]/10 border border-[#38B2AC]/30 font-instrument text-[11px]">
+                <div className="p-3 rounded-xl bg-secondary/10 border border-secondary/30 font-instrument text-[11px]">
                   MOUNT LINKED: RA {mountStatus.raHours}h · DEC {mountStatus.decDeg}° · TRACKING {mountStatus.tracking ? 'ON' : 'OFF'}
                 </div>
               )}
@@ -598,7 +598,7 @@ export default function CameraModal({
         {/* Tab 5: Cloud Hosting & Custom Backend Engine */}
         {activeTab === 'cloud' && (
           <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
-            <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+            <div className="p-4 rounded-xl bg-surface/[0.03] border border-line/[0.08] space-y-3">
               <div className="label-micro opacity-60">PROCESSING ENGINE ENDPOINT</div>
               <p className="text-[11px] opacity-75 leading-relaxed">
                 Leave blank to process 100% privately inside your browser (zero server needed), or paste the URL of your deployed Render, Fly.io, Railway, or Docker GPU container for full 32-bit FITS & ONNX neural processing.
@@ -610,33 +610,33 @@ export default function CameraModal({
                   value={cloudInput}
                   onChange={(e) => setCloudInput(e.target.value)}
                   placeholder="https://your-astrolink-api.onrender.com (blank = local)"
-                  className="flex-1 h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none"
+                  className="flex-1 h-9 px-3 rounded-lg bg-black border border-line/15 font-instrument text-xs outline-none"
                 />
                 <button
                   id="conn-cloud-save-btn"
                   type="button"
                   onClick={handleTestCloud}
                   disabled={testingCloud}
-                  className="px-4 h-9 rounded-lg bg-[#E5A93C] text-black font-semibold text-xs"
+                  className="px-4 h-9 rounded-lg bg-accent text-black font-semibold text-xs"
                 >
                   {testingCloud ? 'Testing...' : 'Save & Test'}
                 </button>
               </div>
               {cloudTestResult && (
-                <div className={`text-[11px] font-instrument ${cloudTestResult.ok ? 'text-[#38B2AC]' : 'text-[#fca5a5]'}`}>
+                <div className={`text-[11px] font-instrument ${cloudTestResult.ok ? 'text-secondary' : 'text-danger-soft'}`}>
                   {cloudTestResult.msg}
                 </div>
               )}
             </div>
 
-            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.08] space-y-2.5">
+            <div className="p-4 rounded-xl bg-surface/[0.02] border border-line/[0.08] space-y-2.5">
               <div className="label-micro opacity-60">1-CLICK CLOUD BACKEND DEPLOYMENT TARGETS</div>
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <a
                   href="https://render.com/deploy?repo=https://github.com/achala500/astrolink"
                   target="_blank"
                   rel="noreferrer"
-                  className="p-2.5 rounded-xl border border-white/15 bg-black/60 hover:border-[#E5A93C] font-semibold text-center"
+                  className="p-2.5 rounded-xl border border-line/15 bg-black/60 hover:border-accent font-semibold text-center"
                 >
                   Deploy on Render
                 </a>
@@ -644,19 +644,19 @@ export default function CameraModal({
                   href="https://railway.app/template"
                   target="_blank"
                   rel="noreferrer"
-                  className="p-2.5 rounded-xl border border-white/15 bg-black/60 hover:border-[#E5A93C] font-semibold text-center"
+                  className="p-2.5 rounded-xl border border-line/15 bg-black/60 hover:border-accent font-semibold text-center"
                 >
                   Deploy via railway.json
                 </a>
               </div>
-              <div className="p-2.5 rounded-xl bg-black border border-white/10 font-instrument text-[10px] select-all">
+              <div className="p-2.5 rounded-xl bg-black border border-line/10 font-instrument text-[10px] select-all">
                 docker run -p 8080:8080 ghcr.io/achala500/astrolink:latest
               </div>
             </div>
           </div>
         )}
 
-        <div className="pt-4 mt-2 border-t border-white/[0.08] flex items-center justify-between flex-shrink-0">
+        <div className="pt-4 mt-2 border-t border-line/[0.08] flex items-center justify-between flex-shrink-0">
           <span className="font-instrument text-[10px] opacity-50">
             {isStandalone ? 'HTTPS On-Device Mode' : 'Station API Connected'}
           </span>
@@ -667,7 +667,7 @@ export default function CameraModal({
               onClose();
             }}
             className={`px-5 py-2 rounded-full font-semibold text-xs uppercase tracking-wider ${
-              isCrimson ? 'bg-red-600 text-black' : 'bg-[#F4F3EF] text-black hover:bg-white'
+              isCrimson ? 'bg-red-600 text-black' : 'bg-ink text-black hover:bg-ink-strong'
             }`}
           >
             Done

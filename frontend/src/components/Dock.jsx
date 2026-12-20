@@ -49,7 +49,7 @@ export default function Dock({
         className={`p-2 rounded-full border shadow-2xl flex items-center justify-between gap-1 sm:gap-1.5 spring-transition ${
           isCrimson
             ? 'bg-black/95 border-red-900/50 text-red-400'
-            : 'instrument-panel text-[#F4F3EF]'
+            : 'instrument-panel text-ink'
         }`}
       >
         {/* Left Controls */}
@@ -61,10 +61,10 @@ export default function Dock({
               soundEngine.playClick();
               onOpenPhoneCamera();
             }}
-            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-white/[0.07] transition-all active:scale-95 text-xs font-medium"
+            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-surface/[0.07] transition-all active:scale-95 text-xs font-medium"
             title="Phone Camera Capture"
           >
-            <Camera className="w-4 h-4 text-[#E5A93C]" />
+            <Camera className="w-4 h-4 text-accent" />
             <span className="hidden lg:inline">Camera</span>
           </button>
 
@@ -75,10 +75,10 @@ export default function Dock({
               soundEngine.playClick();
               onOpenSkyMap();
             }}
-            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-white/[0.07] transition-all active:scale-95 text-xs font-medium"
+            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-surface/[0.07] transition-all active:scale-95 text-xs font-medium"
             title="Real-Time Sky Map"
           >
-            <Compass className="w-4 h-4 text-[#38B2AC]" />
+            <Compass className="w-4 h-4 text-secondary" />
             <span className="hidden lg:inline">Sky Map</span>
           </button>
 
@@ -89,7 +89,7 @@ export default function Dock({
               soundEngine.playClick();
               onOpenSettings();
             }}
-            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-white/[0.07] transition-all active:scale-95 text-xs font-medium"
+            className="min-w-[40px] h-11 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1.5 hover:bg-surface/[0.07] transition-all active:scale-95 text-xs font-medium"
             title="Capture Sequence Plan"
           >
             <Sliders className="w-4 h-4" />
@@ -107,8 +107,8 @@ export default function Dock({
               gradingOpen
                 ? isCrimson
                   ? 'bg-red-950/60 border-red-500 text-red-200'
-                  : 'bg-[#E5A93C]/20 border-[#E5A93C]/50 text-[#E5A93C]'
-                : 'border-transparent hover:bg-white/[0.07] opacity-85 hover:opacity-100'
+                  : 'bg-accent/20 border-accent/50 text-accent'
+                : 'border-transparent hover:bg-surface/[0.07] opacity-85 hover:opacity-100'
             }`}
             title="Simple & Advanced Photo Editor"
           >
@@ -127,8 +127,8 @@ export default function Dock({
               ledgerOpen
                 ? isCrimson
                   ? 'bg-red-950/60 border-red-500 text-red-200'
-                  : 'bg-[#38B2AC]/20 border-[#38B2AC]/50 text-[#38B2AC]'
-                : 'border-transparent hover:bg-white/[0.07] opacity-85 hover:opacity-100'
+                  : 'bg-secondary/20 border-secondary/50 text-secondary'
+                : 'border-transparent hover:bg-surface/[0.07] opacity-85 hover:opacity-100'
             }`}
             title="Subframe Quality Ledger"
           >
@@ -150,7 +150,7 @@ export default function Dock({
               className={`h-11 px-4 sm:px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all active:scale-95 ${
                 isCrimson
                   ? 'bg-red-600 text-black hover:bg-red-500'
-                  : 'bg-[#D93829] text-white hover:bg-[#e84838]'
+                  : 'bg-danger text-danger-ink hover:bg-danger-hover'
               }`}
             >
               <Square className="w-3.5 h-3.5 fill-current" />
@@ -167,7 +167,7 @@ export default function Dock({
               className={`h-11 px-4 sm:px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all active:scale-95 ${
                 isCrimson
                   ? 'bg-red-600 text-black hover:bg-red-500'
-                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                  : 'bg-accent text-black hover:bg-accent-hover'
               }`}
             >
               <Play className="w-3.5 h-3.5 fill-current" />
@@ -184,8 +184,8 @@ export default function Dock({
             onClick={handleResetTap}
             className={`min-w-[40px] h-11 px-2.5 rounded-full flex items-center justify-center gap-1 transition-all active:scale-95 border ${
               confirmReset
-                ? 'bg-[#D93829]/25 border-[#D93829] text-[#fca5a5]'
-                : 'border-transparent hover:bg-white/[0.07] opacity-75 hover:opacity-100'
+                ? 'bg-danger/25 border-danger text-danger-soft'
+                : 'border-transparent hover:bg-surface/[0.07] opacity-75 hover:opacity-100'
             }`}
             title={confirmReset ? 'Tap again to confirm stack reset' : 'Reset Master Stack'}
           >
@@ -200,7 +200,7 @@ export default function Dock({
               soundEngine.playClick();
               onOpenExport();
             }}
-            className="min-w-[40px] h-11 px-3 rounded-full flex items-center justify-center gap-1.5 border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.09] transition-all active:scale-95 text-xs font-medium"
+            className="min-w-[40px] h-11 px-3 rounded-full flex items-center justify-center gap-1.5 border border-line/[0.12] bg-surface/[0.04] hover:bg-surface/[0.09] transition-all active:scale-95 text-xs font-medium"
             title="Export Master Stack (TIFF / FITS / PNG / JPEG)"
           >
             <Download className="w-4 h-4" />
@@ -217,7 +217,7 @@ export default function Dock({
             className={`min-w-[40px] h-11 px-2.5 rounded-full flex items-center justify-center transition-all active:scale-95 border ${
               isCrimson
                 ? 'bg-red-600 text-black border-red-500'
-                : 'border-transparent hover:bg-white/[0.07] opacity-75 hover:opacity-100'
+                : 'border-transparent hover:bg-surface/[0.07] opacity-75 hover:opacity-100'
             }`}
             title="Toggle 656nm Crimson Night Vision"
           >

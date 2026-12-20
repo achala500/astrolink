@@ -30,10 +30,10 @@ const CATEGORIES = [
 ];
 
 const SEVERITIES = [
-  { id: 'low', label: 'Low', dot: 'bg-[#38B2AC]' },
-  { id: 'medium', label: 'Medium', dot: 'bg-[#E5A93C]' },
-  { id: 'high', label: 'High', dot: 'bg-amber-500' },
-  { id: 'critical', label: 'Critical', dot: 'bg-[#D93829]' },
+  { id: 'low', label: 'Low', dot: 'bg-secondary' },
+  { id: 'medium', label: 'Medium', dot: 'bg-accent' },
+  { id: 'high', label: 'High', dot: 'bg-accent' },
+  { id: 'critical', label: 'Critical', dot: 'bg-danger' },
 ];
 
 export default function FeedbackSheet({ isCrimson, backendUrl }) {
@@ -246,20 +246,20 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
     const status = report.status || (report.resolved ? 'resolved' : 'pending');
     if (status === 'resolved') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-instrument text-[10px] bg-[#38B2AC]/15 text-[#38B2AC]">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-instrument text-[10px] bg-secondary/15 text-secondary">
           <CheckCircle2 className="w-3 h-3" /> Resolved
         </span>
       );
     }
     if (status === 'triaged' || status === 'in_progress' || report.jules_issue_number) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-instrument text-[10px] bg-[#E5A93C]/15 text-[#E5A93C]">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-instrument text-[10px] bg-accent/15 text-accent">
           <GitPullRequest className="w-3 h-3" /> Triaged {report.jules_issue_number ? `#${report.jules_issue_number}` : ''}
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-instrument text-[10px] bg-white/10 opacity-75">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-instrument text-[10px] bg-surface/10 opacity-75">
         <Clock className="w-3 h-3" /> Queued
       </span>
     );
@@ -277,7 +277,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
         className={`fixed bottom-24 right-4 z-30 h-10 px-3.5 rounded-full border flex items-center justify-center gap-1.5 shadow-xl transition-all active:scale-95 ${
           isCrimson
             ? 'bg-black/90 border-red-800/50 text-red-400 hover:border-red-500'
-            : 'instrument-panel text-[#8C9099] hover:text-[#F4F3EF]'
+            : 'instrument-panel text-ink-secondary hover:text-ink'
         }`}
         title="Diagnostics & Issue Feedback"
       >
@@ -289,12 +289,12 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div
             className={`relative w-full max-w-lg rounded-2xl p-6 border shadow-2xl max-h-[90vh] flex flex-col ${
-              isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+              isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-ink'
             }`}
           >
-            <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] flex-shrink-0">
+            <div className="flex items-center justify-between pb-4 border-b border-line/[0.08] flex-shrink-0">
               <div className="flex items-center gap-2.5">
-                <MessageCircle className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+                <MessageCircle className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-accent'}`} />
                 <div>
                   <h2 className="text-sm font-semibold">Diagnostics & Bug Hub</h2>
                   <p className="font-instrument text-[10px] opacity-55">Telemetry Snapshot & Screenshot Triage</p>
@@ -306,13 +306,13 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                   soundEngine.playClick();
                   setIsOpen(false);
                 }}
-                className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+                className="p-1.5 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex gap-2 my-4 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07] flex-shrink-0">
+            <div className="flex gap-2 my-4 p-1 rounded-xl bg-surface/[0.03] border border-line/[0.07] flex-shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -323,7 +323,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                   activeTab === 'submit'
                     ? isCrimson
                       ? 'bg-red-600 text-black'
-                      : 'bg-[#F4F3EF] text-black'
+                      : 'bg-ink text-black'
                     : 'opacity-60 hover:opacity-100'
                 }`}
               >
@@ -339,7 +339,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                   activeTab === 'track'
                     ? isCrimson
                       ? 'bg-red-600 text-black'
-                      : 'bg-[#F4F3EF] text-black'
+                      : 'bg-ink text-black'
                     : 'opacity-60 hover:opacity-100'
                 }`}
               >
@@ -365,8 +365,8 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                           isSelected
                             ? isCrimson
                               ? 'bg-red-950/40 border-red-500 text-red-200'
-                              : 'bg-[#E5A93C]/15 border-[#E5A93C]/50 text-[#F4F3EF]'
-                            : 'bg-white/[0.02] border-white/[0.08] opacity-65 hover:opacity-100'
+                              : 'bg-accent/15 border-accent/50 text-ink'
+                            : 'bg-surface/[0.02] border-line/[0.08] opacity-65 hover:opacity-100'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
@@ -387,8 +387,8 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                       }}
                       className={`p-2 rounded-xl flex items-center justify-center gap-1.5 border text-xs ${
                         severity === s.id
-                          ? 'bg-white/10 border-white/30'
-                          : 'bg-white/[0.02] border-white/[0.08] opacity-60 hover:opacity-100'
+                          ? 'bg-surface/10 border-line/30'
+                          : 'bg-surface/[0.02] border-line/[0.08] opacity-60 hover:opacity-100'
                       }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${s.dot}`} />
@@ -402,28 +402,28 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Describe observation notes or camera behavior... Ctrl+V pastes a screenshot."
-                  className="w-full p-3 rounded-xl bg-black/70 border border-white/15 text-xs focus:outline-none focus:border-[#E5A93C]/60 resize-none"
+                  className="w-full p-3 rounded-xl bg-black/70 border border-line/15 text-xs focus:outline-none focus:border-accent/60 resize-none"
                   required
                 />
 
-                {inlineNotice && <p className="text-xs text-[#E5A93C] font-instrument">{inlineNotice}</p>}
+                {inlineNotice && <p className="text-xs text-accent font-instrument">{inlineNotice}</p>}
 
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={snapViewportScreenshot}
-                    className="flex-1 h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/15 flex items-center justify-center gap-2 text-xs font-medium"
+                    className="flex-1 h-9 px-3 rounded-xl bg-surface/[0.04] hover:bg-surface/[0.08] border border-line/15 flex items-center justify-center gap-2 text-xs font-medium"
                   >
-                    <Camera className="w-3.5 h-3.5 text-[#38B2AC]" />
+                    <Camera className="w-3.5 h-3.5 text-secondary" />
                     <span>Snap Viewport</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex-1 h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/15 flex items-center justify-center gap-2 text-xs font-medium"
+                    className="flex-1 h-9 px-3 rounded-xl bg-surface/[0.04] hover:bg-surface/[0.08] border border-line/15 flex items-center justify-center gap-2 text-xs font-medium"
                   >
-                    <Paperclip className="w-3.5 h-3.5 text-[#E5A93C]" />
+                    <Paperclip className="w-3.5 h-3.5 text-accent" />
                     <span>Attach Image</span>
                   </button>
 
@@ -433,12 +433,12 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                 {attachments.length > 0 && (
                   <div className="grid grid-cols-3 gap-2">
                     {attachments.map((att) => (
-                      <div key={att.id} className="relative group rounded-lg overflow-hidden border border-white/20 aspect-video bg-black">
+                      <div key={att.id} className="relative group rounded-lg overflow-hidden border border-line/20 aspect-video bg-black">
                         <img src={att.dataUrl} alt={att.name} className="w-full h-full object-cover" />
                         <button
                           type="button"
                           onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
-                          className="absolute top-1 right-1 p-1 rounded-full bg-black/80 text-white opacity-80 hover:opacity-100"
+                          className="absolute top-1 right-1 p-1 rounded-full bg-black/80 text-ink-strong opacity-80 hover:opacity-100"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -452,10 +452,10 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                   disabled={isSubmitting || !message.trim()}
                   className={`w-full h-11 rounded-full flex items-center justify-center gap-2 font-semibold text-xs uppercase tracking-wider disabled:opacity-40 ${
                     submittedId
-                      ? 'bg-[#38B2AC] text-black'
+                      ? 'bg-secondary text-black'
                       : isCrimson
                         ? 'bg-red-600 text-black'
-                        : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                        : 'bg-accent text-black hover:bg-accent-hover'
                   }`}
                 >
                   {submittedId ? (
@@ -481,7 +481,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                     type="button"
                     onClick={fetchTrackedReports}
                     disabled={isLoadingReports}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] bg-white/5 hover:bg-white/10 border border-white/10"
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] bg-surface/5 hover:bg-surface/10 border border-line/10"
                   >
                     <RefreshCw className={`w-3 h-3 ${isLoadingReports ? 'animate-spin' : ''}`} />
                     <span>Refresh</span>
@@ -490,7 +490,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
 
                 {trackedReports.length > 0 ? (
                   trackedReports.map((report) => (
-                    <div key={report.id} className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.08] space-y-2">
+                    <div key={report.id} className="p-3.5 rounded-xl bg-surface/[0.02] border border-line/[0.08] space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-instrument text-[11px] font-semibold">#{report.id}</span>
                         {getStatusBadge(report)}
@@ -503,11 +503,11 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                               key={i}
                               type="button"
                               onClick={() => setPreviewImage(`${backendUrl || ''}${attUrl}`)}
-                              className="relative rounded-lg overflow-hidden border border-white/20 w-16 h-10 flex-shrink-0 group"
+                              className="relative rounded-lg overflow-hidden border border-line/20 w-16 h-10 flex-shrink-0 group"
                             >
                               <img src={`${backendUrl || ''}${attUrl}`} alt="Attachment" className="w-full h-full object-cover" />
                               <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center">
-                                <Maximize2 className="w-3 h-3 text-white" />
+                                <Maximize2 className="w-3 h-3 text-ink-strong" />
                               </div>
                             </button>
                           ))}
@@ -518,7 +518,7 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                           href={report.jules_issue_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-[#38B2AC] hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] text-secondary hover:underline"
                         >
                           <span>View Issue / PR</span>
                           <ExternalLink className="w-3 h-3" />
@@ -540,12 +540,12 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
           onClick={() => setPreviewImage(null)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-lg"
         >
-          <div className="relative max-w-4xl max-h-[90vh] rounded-2xl overflow-hidden border border-white/20">
+          <div className="relative max-w-4xl max-h-[90vh] rounded-2xl overflow-hidden border border-line/20">
             <img src={previewImage} alt="Diagnostic Screenshot" className="max-w-full max-h-[85vh] object-contain" />
             <button
               type="button"
               onClick={() => setPreviewImage(null)}
-              className="absolute top-3 right-3 p-2 rounded-full bg-black/70 text-white"
+              className="absolute top-3 right-3 p-2 rounded-full bg-black/70 text-ink-strong"
             >
               <X className="w-5 h-5" />
             </button>
