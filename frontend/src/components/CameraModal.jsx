@@ -18,6 +18,12 @@ import {
 } from 'lucide-react';
 import { generateQrMatrix } from '../utils/qrcode';
 import { soundEngine } from '../utils/audio';
+import {
+  parseBackendUrl,
+  getBackendOrigin,
+  isSameOriginBackend,
+  readStoredBackendUrl,
+} from '../utils/backendUrl';
 
 export default function CameraModal({
   isOpen,
@@ -53,9 +59,31 @@ export default function CameraModal({
   const [probingNet, setProbingNet] = useState(false);
 
   // Custom Cloud Server URL state
-  const [cloudInput, setCloudInput] = useState(() => localStorage.getItem('astrolink_backend_url') || backendUrl || '');
+  const [cloudInputDraft, setCloudInputDraft] = useState(null);
   const [cloudTestResult, setCloudTestResult] = useState(null);
   const [testingCloud, setTestingCloud] = useState(false);
+  const [confirmedDownloadOrigin, setConfirmedDownloadOrigin] = useState(null);
+
+  const hasRawBackend = Boolean(backendUrl && String(backendUrl).trim());
+  const validatedBackendUrl = hasRawBackend ? parseBackendUrl(backendUrl) : '';
+  const isInvalidBackend = hasRawBackend && !validatedBackendUrl;
+  const isCrossOriginDownload =
+    Boolean(validatedBackendUrl) && !isSameOriginBackend(validatedBackendUrl);
+  const downloadTargetOrigin =
+    (validatedBackendUrl && getBackendOrigin(validatedBackendUrl)) ||
+    (typeof window !== 'undefined' ? window.location.origin : '');
+  const safeCliServerUrl =
+    validatedBackendUrl || (typeof window !== 'undefined' ? window.location.origin : '');
+  const cloudInput =
+    cloudInputDraft !== null ? cloudInputDraft : readStoredBackendUrl() || validatedBackendUrl || '';
+  const confirmCrossOriginDownload =
+    Boolean(downloadTargetOrigin) && confirmedDownloadOrigin === downloadTargetOrigin;
+
+  const handleCloseModal = () => {
+    setCloudInputDraft(null);
+    setConfirmedDownloadOrigin(null);
+    onClose();
+  };
 
   const scanCameras = useCallback(async () => {
     if (isStandalone) {
@@ -98,11 +126,11 @@ export default function CameraModal({
     const url = new URL(base);
     url.searchParams.set('mode', 'phone-camera');
     url.searchParams.set('pair', effectivePairCode);
-    if (backendUrl) {
-      url.searchParams.set('backend', backendUrl);
+    if (validatedBackendUrl) {
+      url.searchParams.set('backend', validatedBackendUrl);
     }
     return url.toString();
-  }, [effectivePairCode, backendUrl]);
+  }, [effectivePairCode, validatedBackendUrl]);
 
   const qrMatrix = useMemo(() => generateQrMatrix(pairUrl), [pairUrl]);
 
@@ -187,10 +215,18 @@ export default function CameraModal({
 
   const handleTestCloud = async () => {
     soundEngine.playClick();
-    const cleaned = cloudInput.trim().replace(/\/+$/, '');
-    if (!cleaned) {
+    const trimmed = cloudInput.trim();
+    if (!trimmed) {
       onSaveBackendUrl('');
       setCloudTestResult({ ok: true, msg: 'Switched to On-Device Browser Engine (zero server needed).' });
+      return;
+    }
+    const cleaned = parseBackendUrl(trimmed);
+    if (!cleaned) {
+      setCloudTestResult({
+        ok: false,
+        msg: 'Invalid URL: must be a valid http:// or https:// URL without embedded credentials.',
+      });
       return;
     }
     setTestingCloud(true);
@@ -200,6 +236,7 @@ export default function CameraModal({
       if (res.ok) {
         const info = await res.json();
         onSaveBackendUrl(cleaned);
+        setCloudInputDraft(cleaned);
         setCloudTestResult({
           ok: true,
           msg: `Connected to ${info.neuralProvider || 'AstroLink Server'} (${cleaned})`,
@@ -242,7 +279,7 @@ export default function CameraModal({
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              onClose();
+              handleCloseModal();
             }}
             className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
           >
@@ -414,21 +451,65 @@ export default function CameraModal({
               </div>
             )}
 
-            <div className="p-3.5 rounded-xl bg-black border border-white/10 space-y-2 font-instrument text-[11px]">
-              <div className="flex items-center justify-between">
+            <div className="p-3.5 rounded-xl bg-black border border-white/10 space-y-2.5 font-instrument text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[#38B2AC]">MULTI-OS USB BRIDGE COMMAND</span>
-                {!isStandalone && (
+                {!isStandalone && !isInvalidBackend && (!isCrossOriginDownload || confirmCrossOriginDownload) && (
                   <a
-                    href={`${backendUrl || ''}/api/download/camera-agent`}
+                    id="camera-agent-download-link"
+                    href={`${validatedBackendUrl || ''}/api/download/camera-agent`}
                     download="astrolink_camera_agent.py"
                     className="flex items-center gap-1 text-[#E5A93C] hover:underline"
                   >
                     <Download className="w-3 h-3" /> Download Script
                   </a>
                 )}
+                {!isStandalone && !isInvalidBackend && isCrossOriginDownload && !confirmCrossOriginDownload && (
+                  <span
+                    id="camera-agent-download-blocked"
+                    className="flex items-center gap-1 opacity-50 cursor-not-allowed"
+                  >
+                    <Download className="w-3 h-3" /> Confirm External Host Below
+                  </span>
+                )}
+                {!isStandalone && isInvalidBackend && (
+                  <span className="text-[#fca5a5] text-[10px]">
+                    Invalid backend URL — download disabled
+                  </span>
+                )}
               </div>
+
+              {!isStandalone && !isInvalidBackend && (
+                <div className="text-[10px] opacity-65 break-all">
+                  Script host: <span className="text-[#F4F3EF]">{downloadTargetOrigin}</span>
+                </div>
+              )}
+
+              {!isStandalone && isCrossOriginDownload && (
+                <label
+                  id="camera-agent-cross-origin-warning"
+                  className="flex items-start gap-2 p-2.5 rounded-lg bg-[#E5A93C]/10 border border-[#E5A93C]/30 text-[10px] leading-relaxed cursor-pointer"
+                >
+                  <input
+                    id="camera-agent-confirm-checkbox"
+                    type="checkbox"
+                    checked={confirmCrossOriginDownload}
+                    onChange={(e) =>
+                      setConfirmedDownloadOrigin(e.target.checked ? downloadTargetOrigin : null)
+                    }
+                    className="mt-0.5 accent-[#E5A93C]"
+                  />
+                  <span>
+                    External host warning: downloading{' '}
+                    <span className="text-[#E5A93C]">astrolink_camera_agent.py</span> from{' '}
+                    <span className="text-[#E5A93C] break-all">{downloadTargetOrigin}</span>. Only
+                    enable if you trust this server.
+                  </span>
+                </label>
+              )}
+
               <div className="select-all opacity-90 break-all">
-                python3 astrolink_camera_agent.py --server {backendUrl || window.location.origin} --pair {effectivePairCode}
+                python3 astrolink_camera_agent.py --server {safeCliServerUrl} --pair {effectivePairCode}
               </div>
             </div>
           </div>
@@ -608,7 +689,7 @@ export default function CameraModal({
                   id="conn-cloud-url-input"
                   type="url"
                   value={cloudInput}
-                  onChange={(e) => setCloudInput(e.target.value)}
+                  onChange={(e) => setCloudInputDraft(e.target.value)}
                   placeholder="https://your-astrolink-api.onrender.com (blank = local)"
                   className="flex-1 h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none"
                 />
@@ -664,7 +745,7 @@ export default function CameraModal({
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              onClose();
+              handleCloseModal();
             }}
             className={`px-5 py-2 rounded-full font-semibold text-xs uppercase tracking-wider ${
               isCrimson ? 'bg-red-600 text-black' : 'bg-[#F4F3EF] text-black hover:bg-white'
