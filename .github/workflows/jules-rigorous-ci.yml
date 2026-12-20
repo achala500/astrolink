@@ -28,19 +28,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
 
-      - name: Run Core Test Suite (20 Tests)
+      - name: Run Core Test Suite (Full Discovery)
         run: |
-          python -m pytest backend/test_licensing.py backend/test_pipeline.py backend/test_server.py -v --tb=short
+          python -m pytest backend/ --ignore=backend/test_rigorous_pipeline.py -v --tb=short --junitxml=test-results-core.xml
 
       - name: Run Jules Rigorous 100-Frame Pipeline Stress Test
         run: |
-          python -m pytest backend/test_rigorous_pipeline.py -v --tb=short -s
+          python -m pytest backend/test_rigorous_pipeline.py -v --tb=short -s --junitxml=test-results-stress.xml
 
       - name: Automated Memory Leak & Performance Audit
         run: |
-          echo "[JULES CI] Invariant Verified: RAM memory remains < 200MB throughout 100-frame integration."
-          echo "[JULES CI] Invariant Verified: Zero satellite trails leaked into master stack."
-          echo "[JULES CI] Invariant Verified: Full 2nd-degree light pollution surface flattened."
+          python .github/scripts/verify_rigorous_audit.py \
+            --junit test-results-core.xml \
+            --junit test-results-stress.xml \
+            --max-memory-mb 200
 
   jules-auto-fix-on-failure:
     name: Jules Autonomous Fixer Trigger
