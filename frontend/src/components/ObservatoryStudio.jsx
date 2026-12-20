@@ -3,6 +3,7 @@ import { ArrowLeft, Camera, Compass, KeyRound, Smartphone, User } from 'lucide-r
 import DynamicIsland from './DynamicIsland';
 import Viewport from './Viewport';
 import Dock from './Dock';
+import LiveHistogram from './LiveHistogram';
 import PhotoEditorPanel from './PhotoEditorPanel';
 import SubframeLedger from './SubframeLedger';
 import SessionSheet from './SessionSheet';
@@ -256,6 +257,17 @@ export default function ObservatoryStudio({
         subframes={telemetry?.subframes || []}
         rejectedCount={telemetry?.rejectedFrames || 0}
       />
+
+      {/* Docked Interactive 256-Bin Live Histogram Bar (auto-shows when stackCount >= 1) */}
+      {(telemetry?.stackCount || 0) >= 1 && (
+        <LiveHistogram
+          variant="docked"
+          histogram={telemetry?.histogram}
+          renderSettings={telemetry?.renderSettings}
+          isCrimson={isCrimson}
+          onUpdateSettings={onUpdateRenderSettings}
+        />
+      )}
 
       {/* Floating Ergonomic Dock */}
       <Dock

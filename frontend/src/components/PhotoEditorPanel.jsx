@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import LiveHistogram from './LiveHistogram';
 
 const DEFAULTS = {
   clearCityGlow: true,
@@ -28,6 +29,11 @@ const DEFAULTS = {
   chromaticAlign: false,
   revealDeepSky: true,
   stretchMode: 'asinh',
+  mtfLinked: true,
+  histBlack: 0.0,
+  histMidtone: 0.5,
+  histWhite: 1.0,
+  histAuto: true,
   targetBg: 0.22,
   asinhBeta: 65.0,
   ghsD: 3.5,
@@ -181,17 +187,15 @@ export default function PhotoEditorPanel({
     ? localCfg[activeCurveKey]
     : [[0, 0], [1, 1]];
 
-  const binsR = histogram?.r || [];
-  const binsG = histogram?.g || [];
-  const binsB = histogram?.b || [];
-
-  const renderHistPath = (bins) => {
-    if (!bins.length) return '';
-    const w = 260;
-    const h = 68;
-    const step = w / Math.max(1, bins.length - 1);
-    const pts = bins.map((v, i) => `${(i * step).toFixed(1)},${(h - (v / 100) * (h - 6)).toFixed(1)}`);
-    return `M0,${h} L${pts.join(' L')} L${w},${h} Z`;
+  const handleHistogramSettingsUpdate = (patch) => {
+    setOverrides((prev) => {
+      const next = { ...prev };
+      Object.keys(patch).forEach((k) => {
+        delete next[k];
+      });
+      return next;
+    });
+    if (onUpdateSettings) onUpdateSettings(patch);
   };
 
   const renderCurvePath = () => {
@@ -418,30 +422,14 @@ export default function PhotoEditorPanel({
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
-        {/* Live 64-Bin RGB Histogram */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="label-micro opacity-60">LIVE LIGHT & COLOR HISTOGRAM</span>
-            <span className="font-instrument text-[10px] opacity-50">64 BINS</span>
-          </div>
-          <div className="rounded-xl bg-black/80 border border-white/[0.08] p-2">
-            {binsR.length > 0 ? (
-              <svg viewBox="0 0 260 68" className="w-full h-14 block">
-                <path d={renderHistPath(binsR)} fill="rgba(239,68,68,0.28)" stroke="#ef4444" strokeWidth="1" />
-                {!isCrimson && (
-                  <>
-                    <path d={renderHistPath(binsG)} fill="rgba(56,178,172,0.22)" stroke="#38B2AC" strokeWidth="1" />
-                    <path d={renderHistPath(binsB)} fill="rgba(96,165,250,0.22)" stroke="#60a5fa" strokeWidth="1" />
-                  </>
-                )}
-              </svg>
-            ) : (
-              <div className="h-14 flex items-center justify-center font-instrument text-[10px] opacity-40">
-                DROP OR CAPTURE PHOTOS TO EDIT
-              </div>
-            )}
-          </div>
-        </div>
+        {/* Shared Interactive 256-Bin Linear RGB Histogram */}
+        <LiveHistogram
+          variant="panel"
+          histogram={histogram}
+          renderSettings={localCfg}
+          isCrimson={isCrimson}
+          onUpdateSettings={handleHistogramSettingsUpdate}
+        />
 
         {/* PLAIN-LANGUAGE SIMPLE MODE */}
         {editorMode === 'simple' && (
@@ -481,16 +469,66 @@ export default function PhotoEditorPanel({
                 0.05,
                 (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)} EV`
               )}
-              {renderSlider(
-                'simple-faint',
-                'Reveal Faint Details',
-                'Pulls hidden nebulae & galaxy arms out of dark shadows',
-                'asinhBeta',
-                5,
-                220,
-                5,
-                (v) => `${Math.round(v)}`
-              )}
+              {(() => {
+                const mode = String(localCfg.stretchMode || 'asinh').toLowerCase();
+                let min = 5;
+                let max = 220;
+                let step = 5;
+                let val = Number(localCfg.asinhBeta ?? 65);
+                let display = `${Math.round(val)}`;
+                let onSlide = (v) => commitPatch({ asinhBeta: v, revealDeepSky: true });
+
+                if (mode === 'mtf') {
+                  min = 0.08;
+                  max = 0.55;
+                  step = 0.01;
+                  val = Number(localCfg.targetBg ?? 0.22);
+                  display = `${Math.round(val * 100)}% MTF`;
+                  onSlide = (v) => commitPatch({ targetBg: v, histAuto: true, revealDeepSky: true });
+                } else if (mode === 'ghs') {
+                  min = 0.5;
+                  max = 10.0;
+                  step = 0.25;
+                  val = Number(localCfg.ghsD ?? 3.5);
+                  display = `${val.toFixed(2)} GHS`;
+                  onSlide = (v) => commitPatch({ ghsD: v, revealDeepSky: true });
+                } else if (mode === 'linear') {
+                  min = 0;
+                  max = 100;
+                  step = 1;
+                  const mid = Number(localCfg.histMidtone ?? 0.5);
+                  val = Math.round(Math.max(0, Math.min(100, ((0.85 - mid) / 0.75) * 100)));
+                  display = `${val}% LIN`;
+                  onSlide = (v) => {
+                    const nextMid = Number(Math.max(0.1, Math.min(0.85, 0.85 - (v / 100) * 0.75)).toFixed(3));
+                    commitPatch({ histMidtone: nextMid, histAuto: false, revealDeepSky: true });
+                  };
+                }
+
+                return (
+                  <div key="simple-faint">
+                    <div className="flex justify-between items-baseline mb-1">
+                      <div>
+                        <span className="text-[11px] font-medium">Reveal Faint Details</span>
+                        <p className="text-[10px] opacity-50 leading-tight">
+                          Pulls hidden nebulae &amp; galaxy arms out of dark shadows
+                        </p>
+                      </div>
+                      <span className="font-instrument text-[10px] opacity-75">{display}</span>
+                    </div>
+                    <input
+                      id="simple-faint"
+                      type="range"
+                      min={min}
+                      max={max}
+                      step={step}
+                      value={val}
+                      onChange={(e) => onSlide(Number(e.target.value))}
+                      className="precision-slider"
+                    />
+                  </div>
+                );
+              })()}
               {renderSlider(
                 'simple-sky-dark',
                 'Sky Darkness',
@@ -808,6 +846,26 @@ export default function PhotoEditorPanel({
               </div>
 
               {renderSlider('slider-target-bg', 'Target Sky Pedestal', null, 'targetBg', 0.08, 0.45, 0.01, (v) => `${Math.round(v * 100)}%`)}
+              {localCfg.stretchMode === 'mtf' && (
+                <button
+                  id="toggle-mtf-linked"
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    commitPatch({ mtfLinked: localCfg.mtfLinked === false }, true);
+                  }}
+                  className="w-full py-2 px-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between text-xs hover:bg-white/[0.04]"
+                >
+                  <span>Linked RGB Channels (MTF)</span>
+                  <span
+                    className={`font-instrument text-[10px] ${
+                      isCrimson ? 'text-[#ef4444]' : 'text-[#38B2AC]'
+                    }`}
+                  >
+                    {localCfg.mtfLinked !== false ? 'LINKED' : 'UNLINKED'}
+                  </span>
+                </button>
+              )}
               {localCfg.stretchMode === 'asinh' &&
                 renderSlider('slider-asinh-beta', 'Arcsinh Stretch β', null, 'asinhBeta', 5, 250, 5, (v) => `${Math.round(v)}`)}
 
