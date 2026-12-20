@@ -3,10 +3,16 @@ import EditorialShowcase from './components/EditorialShowcase';
 import ObservatoryStudio from './components/ObservatoryStudio';
 import SkyMapView from './components/SkyMapView';
 import PhoneCameraCapture from './components/PhoneCameraCapture';
+import BackendConfirmBanner from './components/BackendConfirmBanner';
 import { LocalAstroEngine, DEFAULT_LOCAL_RENDER_SETTINGS } from './utils/localAstroEngine';
 import { soundEngine } from './utils/audio';
-
-const BACKEND_STORAGE_KEY = 'astrolink_backend_url';
+import {
+  parseBackendUrl,
+  readStoredBackendUrl,
+  writeStoredBackendUrl,
+  resolveInitialBackendState,
+  stripBackendQueryParam,
+} from './utils/backendUrl';
 
 function resolveInitialQueryParams() {
   if (typeof window === 'undefined') return { mode: null, pair: null, backend: null };
@@ -19,7 +25,10 @@ function resolveInitialQueryParams() {
 }
 
 export default function App() {
-  const initialParams = resolveInitialQueryParams();
+  const [initialParams] = useState(() => resolveInitialQueryParams());
+  const [initialBackendResolution] = useState(() =>
+    resolveInitialBackendState(initialParams.backend, readStoredBackendUrl())
+  );
 
   // Active View: 'editorial' | 'studio' | 'skymap' | 'camera'
   const [activeView, setActiveView] = useState(() => {
@@ -30,19 +39,17 @@ export default function App() {
   });
 
   // Backend Endpoint Configuration (auto-detects static GitHub Pages standalone mode unless user links a server)
-  const [customBackendUrl, setCustomBackendUrl] = useState(() => {
-    if (initialParams.backend) {
-      const clean = initialParams.backend.replace(/\/+$/, '');
-      localStorage.setItem(BACKEND_STORAGE_KEY, clean);
-      return clean;
-    }
-    return localStorage.getItem(BACKEND_STORAGE_KEY) || '';
-  });
+  const [customBackendUrl, setCustomBackendUrl] = useState(
+    () => initialBackendResolution.activeBackendUrl
+  );
+  const [pendingBackendUrl, setPendingBackendUrl] = useState(
+    () => initialBackendResolution.pendingBackendUrl
+  );
 
   const isGithubPages =
     typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
-  const envBackend = import.meta.env.VITE_BACKEND_URL || '';
-  const httpUrl = (customBackendUrl || envBackend || '').replace(/\/+$/, '');
+  const envBackend = parseBackendUrl(import.meta.env.VITE_BACKEND_URL) || '';
+  const httpUrl = customBackendUrl || envBackend || '';
   const isStandalone = isGithubPages && !httpUrl;
 
   // Theme & OLED 656nm Crimson Mode
@@ -89,7 +96,9 @@ export default function App() {
   const [starPsf, setStarPsf] = useState(null);
   const [loadingPsf, setLoadingPsf] = useState(false);
   const [gpsCoords, setGpsCoords] = useState(null);
-  const [studioNotice, setStudioNotice] = useState(null);
+  const [studioNotice, setStudioNotice] = useState(() =>
+    initialBackendResolution.rejectedInvalid ? 'Ignored invalid backend URL parameter.' : null
+  );
 
   // Folder Watch State (showDirectoryPicker)
   const [folderWatchActive, setFolderWatchActive] = useState(false);
@@ -113,6 +122,21 @@ export default function App() {
     setStudioNotice(msg);
     setTimeout(() => setStudioNotice(null), 3500);
   }, []);
+
+  // Finalize initial ?backend= query parameter handling and strip it from the URL
+  useEffect(() => {
+    if (initialBackendResolution.shouldPersistSameOrigin && initialBackendResolution.activeBackendUrl) {
+      writeStoredBackendUrl(initialBackendResolution.activeBackendUrl);
+    }
+    if (initialParams.backend !== null) {
+      stripBackendQueryParam();
+    }
+    if (initialBackendResolution.rejectedInvalid) {
+      const timer = setTimeout(() => setStudioNotice(null), 3500);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [initialBackendResolution, initialParams.backend]);
 
   // Resolve WebSocket URL from either customBackendUrl or window.location
   const resolveWsUrl = useCallback(() => {
@@ -647,69 +671,114 @@ export default function App() {
     }
   }, [httpUrl, isStandalone]);
 
-  const handleSaveBackendUrl = useCallback((url) => {
-    const clean = (url || '').trim().replace(/\/+$/, '');
-    if (clean) localStorage.setItem(BACKEND_STORAGE_KEY, clean);
-    else localStorage.removeItem(BACKEND_STORAGE_KEY);
-    setCustomBackendUrl(clean);
-  }, []);
+  const handleSaveBackendUrl = useCallback(
+    (url) => {
+      const result = writeStoredBackendUrl(url);
+      if (!result.ok) {
+        showNotice(result.error || 'Invalid backend URL.');
+        return result;
+      }
+      setCustomBackendUrl(result.url);
+      setPendingBackendUrl(null);
+      return result;
+    },
+    [showNotice]
+  );
+
+  const handleConfirmPendingBackend = useCallback(() => {
+    if (!pendingBackendUrl) return;
+    const result = writeStoredBackendUrl(pendingBackendUrl);
+    if (result.ok) {
+      setCustomBackendUrl(result.url);
+      setPendingBackendUrl(null);
+      showNotice(`Connected to ${result.url}`);
+    } else {
+      setPendingBackendUrl(null);
+      showNotice(result.error || 'Invalid backend URL.');
+    }
+  }, [pendingBackendUrl, showNotice]);
+
+  const handleRejectPendingBackend = useCallback(() => {
+    setPendingBackendUrl(null);
+    showNotice('External backend connection dismissed.');
+  }, [showNotice]);
+
+  const confirmBanner = (
+    <BackendConfirmBanner
+      pendingUrl={pendingBackendUrl}
+      isCrimson={isCrimson}
+      onConfirm={handleConfirmPendingBackend}
+      onReject={handleRejectPendingBackend}
+    />
+  );
 
   if (activeView === 'skymap') {
     return (
-      <SkyMapView
-        isCrimson={isCrimson}
-        gpsCoords={gpsCoords}
-        backendUrl={httpUrl}
-        mountStatus={telemetry.mount}
-        activeTarget={telemetry.sessionMetadata}
-        onBack={() => setActiveView('studio')}
-        onSelectTarget={(meta, goStudio = true) => {
-          handleSaveMetadata({
-            objectName: meta.name,
-            raHours: meta.raHours,
-            decDeg: meta.decDeg,
-            focalLengthMm: meta.focalLengthMm,
-            siteLat: meta.siteLat,
-            siteLon: meta.siteLon,
-          });
-          showNotice(`Tracking ${meta.name}`);
-          if (goStudio) setActiveView('studio');
-        }}
-        onOpenCamera={() => setActiveView('camera')}
-      />
+      <>
+        {confirmBanner}
+        <SkyMapView
+          isCrimson={isCrimson}
+          gpsCoords={gpsCoords}
+          backendUrl={httpUrl}
+          mountStatus={telemetry.mount}
+          activeTarget={telemetry.sessionMetadata}
+          onBack={() => setActiveView('studio')}
+          onSelectTarget={(meta, goStudio = true) => {
+            handleSaveMetadata({
+              objectName: meta.name,
+              raHours: meta.raHours,
+              decDeg: meta.decDeg,
+              focalLengthMm: meta.focalLengthMm,
+              siteLat: meta.siteLat,
+              siteLon: meta.siteLon,
+            });
+            showNotice(`Tracking ${meta.name}`);
+            if (goStudio) setActiveView('studio');
+          }}
+          onOpenCamera={() => setActiveView('camera')}
+        />
+      </>
     );
   }
 
   if (activeView === 'camera') {
     return (
-      <PhoneCameraCapture
-        isCrimson={isCrimson}
-        pairCode={initialParams.pair || telemetry.pairing?.activeCode}
-        activeTargetName={telemetry.sessionMetadata?.objectName}
-        onBack={() => setActiveView('studio')}
-        onCaptureFile={ingestSingleFile}
-      />
+      <>
+        {confirmBanner}
+        <PhoneCameraCapture
+          isCrimson={isCrimson}
+          pairCode={initialParams.pair || telemetry.pairing?.activeCode}
+          activeTargetName={telemetry.sessionMetadata?.objectName}
+          onBack={() => setActiveView('studio')}
+          onCaptureFile={ingestSingleFile}
+        />
+      </>
     );
   }
 
   if (activeView === 'editorial') {
     return (
-      <EditorialShowcase
-        isCrimson={isCrimson}
-        onToggleCrimson={toggleCrimson}
-        onOpenStudio={() => setActiveView('studio')}
-        onOpenSkyMap={() => setActiveView('skymap')}
-        onOpenPhoneCamera={() => setActiveView('camera')}
-        isConnected={isConnected}
-        isStandalone={isStandalone}
-        gpsCoords={gpsCoords}
-        telemetry={telemetry}
-      />
+      <>
+        {confirmBanner}
+        <EditorialShowcase
+          isCrimson={isCrimson}
+          onToggleCrimson={toggleCrimson}
+          onOpenStudio={() => setActiveView('studio')}
+          onOpenSkyMap={() => setActiveView('skymap')}
+          onOpenPhoneCamera={() => setActiveView('camera')}
+          isConnected={isConnected}
+          isStandalone={isStandalone}
+          gpsCoords={gpsCoords}
+          telemetry={telemetry}
+        />
+      </>
     );
   }
 
   return (
-    <ObservatoryStudio
+    <>
+      {confirmBanner}
+      <ObservatoryStudio
       isCrimson={isCrimson}
       onToggleCrimson={toggleCrimson}
       onBackEditorial={() => setActiveView('editorial')}
@@ -761,6 +830,7 @@ export default function App() {
       }}
       referencePreviewUrl={referencePreviewUrl}
       onRequestReferencePreview={handleRequestReferencePreview}
-    />
+      />
+    </>
   );
 }
