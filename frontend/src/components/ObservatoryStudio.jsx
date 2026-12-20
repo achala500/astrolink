@@ -48,6 +48,8 @@ export default function ObservatoryStudio({
   canRedo,
   onUploadCalibration,
   onClearCalibration,
+  onUpdateAutosave,
+  onResumeCheckpoint,
   onSaveMetadata,
   onSaveBackendUrl,
   onMountConnected,
@@ -305,6 +307,8 @@ export default function ObservatoryStudio({
         previewUrl={previewUrl}
         isStandalone={isStandalone}
         onExportLocal={onExportLocal}
+        onUpdateAutosave={onUpdateAutosave}
+        onResumeCheckpoint={onResumeCheckpoint}
       />
 
       <FeedbackSheet isCrimson={isCrimson} backendUrl={backendUrl} />

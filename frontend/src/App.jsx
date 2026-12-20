@@ -74,7 +74,8 @@ export default function App() {
     zoneFwhm: null,
     histogram: null,
     renderSettings: { ...DEFAULT_LOCAL_RENDER_SETTINGS },
-    calibration: { darkCount: 0, flatCount: 0, biasCount: 0, ramMb: 0 },
+    calibration: { darkCount: 0, flatCount: 0, biasCount: 0, warnings: [], persisted: { dark: false, flat: false, bias: false }, ramMb: 0 },
+    autosave: { enabled: true, checkpointInterval: 5, lastCheckpoint: null, hasResumableCheckpoint: false, resumableCheckpoint: null },
     sessionMetadata: { objectName: '', raHours: null, decDeg: null, focalLengthMm: 200 },
     mount: null,
     pairing: { activeCode: initialParams.pair || null, devices: [] },
@@ -436,15 +437,22 @@ export default function App() {
       if (isStandalone) {
         if (frameType !== 'light') {
           const cal = await localEngineRef.current.addCalibrationFile(frameType, file);
-          setTelemetry((prev) => ({ ...prev, calibration: cal }));
+          setTelemetry((prev) => ({ ...prev, calibration: cal, alertMessage: cal.warning?.message || prev.alertMessage }));
+          if (cal.accepted === false) {
+            showNotice(cal.warning?.message || `Calibration ${frameType} shape mismatch`);
+            return false;
+          }
           return true;
         }
         const res = await localEngineRef.current.ingestFile(file, expSeconds);
-        if (res.accepted) {
+        if (res.telemetry) {
           setTelemetry((prev) => ({ ...prev, ...res.telemetry }));
+        }
+        if (res.accepted) {
           if (res.preview) setPreviewUrl(res.preview);
           return true;
         }
+        if (res.details) showNotice(res.details);
         return false;
       }
 
@@ -455,10 +463,13 @@ export default function App() {
           method: 'POST',
           body: formData,
         });
+        const data = await r.json().catch(() => null);
+        if (data?.telemetry) setTelemetry(data.telemetry);
         if (r.ok) {
-          const data = await r.json();
-          if (data.telemetry) setTelemetry(data.telemetry);
           return true;
+        }
+        if (data?.warning?.message) {
+          showNotice(data.warning.message);
         }
         return false;
       }
@@ -466,15 +477,16 @@ export default function App() {
       const qp = new URLSearchParams({ exposure_seconds: String(expSeconds || 15) });
       if (pairCode) qp.set('pair_code', pairCode);
       const r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, { method: 'POST', body: formData });
+      const data = await r.json().catch(() => null);
+      if (data?.telemetry) setTelemetry(data.telemetry);
       if (r.ok) {
-        const data = await r.json();
-        if (data.telemetry) setTelemetry(data.telemetry);
-        if (data.preview) setPreviewUrl(data.preview);
+        if (data?.preview) setPreviewUrl(data.preview);
         return true;
       }
+      if (data?.details) showNotice(data.details);
       return false;
     },
-    [httpUrl, isStandalone]
+    [httpUrl, isStandalone, showNotice]
   );
 
   const handleUploadFiles = useCallback(
@@ -497,10 +509,52 @@ export default function App() {
       for (const f of files) {
         if (await ingestSingleFile(f, frameType, exposureSeconds)) count++;
       }
-      showNotice(`Loaded ${count} ${frameType} calibration frame(s)`);
+      if (count > 0) {
+        showNotice(`Loaded ${count} ${frameType} calibration frame(s)`);
+      }
     },
     [exposureSeconds, ingestSingleFile, showNotice]
   );
+
+  const handleUpdateAutosave = useCallback(
+    async (patch) => {
+      if (isStandalone) return null;
+      const r = await fetch(`${httpUrl}/api/autosave/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.detail || `Auto-save update failed (${r.status})`);
+      }
+      const data = await r.json();
+      if (data.telemetry) setTelemetry(data.telemetry);
+      showNotice(
+        data.autosave?.enabled
+          ? `Auto-save enabled (every ${data.autosave.checkpointInterval} frames)`
+          : 'Disk auto-save paused'
+      );
+      return data.autosave;
+    },
+    [httpUrl, isStandalone, showNotice]
+  );
+
+  const handleResumeCheckpoint = useCallback(async () => {
+    if (isStandalone) return null;
+    const r = await fetch(`${httpUrl}/api/checkpoints/resume`, { method: 'POST' });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `Checkpoint resume failed (${r.status})`);
+    }
+    const data = await r.json();
+    if (data.telemetry) setTelemetry(data.telemetry);
+    if (data.preview) setPreviewUrl(data.preview);
+    showNotice(
+      `Resumed ${data.checkpoint?.stackCount || 0} frames (${data.checkpoint?.targetName || 'Session'})`
+    );
+    return data.checkpoint;
+  }, [httpUrl, isStandalone, showNotice]);
 
   const handleClearCalibration = useCallback(
     async (frameType = 'all') => {
@@ -744,6 +798,8 @@ export default function App() {
       canRedo={historyCounts.redo > 0}
       onUploadCalibration={handleUploadCalibration}
       onClearCalibration={handleClearCalibration}
+      onUpdateAutosave={handleUpdateAutosave}
+      onResumeCheckpoint={handleResumeCheckpoint}
       onSaveMetadata={handleSaveMetadata}
       onSaveBackendUrl={handleSaveBackendUrl}
       onMountConnected={(m) => setTelemetry((p) => ({ ...p, mount: m }))}

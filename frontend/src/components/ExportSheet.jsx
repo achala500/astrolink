@@ -13,6 +13,8 @@ import {
   Image as ImageIcon,
   Loader2,
   FileCode2,
+  HardDrive,
+  RotateCcw,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
@@ -26,6 +28,8 @@ export default function ExportSheet({
   previewUrl,
   isStandalone,
   onExportLocal,
+  onUpdateAutosave,
+  onResumeCheckpoint,
 }) {
   const [activeJob, setActiveJob] = useState(null);
   const [completedJob, setCompletedJob] = useState(null);
@@ -37,6 +41,67 @@ export default function ExportSheet({
   const totalExp = telemetry?.totalExp ?? 0;
   const fwhm = telemetry?.fwhm ?? 0;
   const snrGain = telemetry?.snrGain ?? 0;
+  const autosave = telemetry?.autosave || null;
+  const autosaveEnabled = autosave?.enabled ?? true;
+  const checkpointInterval = autosave?.checkpointInterval ?? 5;
+  const lastCheckpoint = autosave?.lastCheckpoint || autosave?.resumableCheckpoint || null;
+  const hasResumable = Boolean(autosave?.hasResumableCheckpoint && lastCheckpoint);
+
+  const handleToggleAutosave = async () => {
+    if (isStandalone || !onUpdateAutosave) return;
+    soundEngine.playClick();
+    setErrorMsg(null);
+    setActiveJob('autosave');
+    try {
+      await onUpdateAutosave({ enabled: !autosaveEnabled });
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update auto-save setting');
+    } finally {
+      setActiveJob(null);
+    }
+  };
+
+  const handleIntervalChange = async (interval) => {
+    if (isStandalone || !onUpdateAutosave) return;
+    soundEngine.playClick();
+    setErrorMsg(null);
+    setActiveJob('autosave');
+    try {
+      await onUpdateAutosave({ checkpointInterval: interval });
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update checkpoint interval');
+    } finally {
+      setActiveJob(null);
+    }
+  };
+
+  const handleResume = async () => {
+    if (isStandalone || !onResumeCheckpoint) return;
+    soundEngine.playClick();
+    setErrorMsg(null);
+    setActiveJob('resume');
+    try {
+      await onResumeCheckpoint();
+      setCompletedJob('resume');
+      soundEngine.playFrameCaptured();
+      setTimeout(() => setCompletedJob(null), 2800);
+    } catch (err) {
+      setErrorMsg(err.message || 'Checkpoint resume failed');
+    } finally {
+      setActiveJob(null);
+    }
+  };
+
+  const formatCheckpointTime = (isoStr) => {
+    if (!isoStr) return '—';
+    try {
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return isoStr;
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch {
+      return isoStr;
+    }
+  };
 
   const formatDuration = (seconds) => {
     const s = Math.floor(seconds);
@@ -183,6 +248,118 @@ export default function ExportSheet({
           <span className="font-instrument text-[11px]">
             {gpsCoords ? `${gpsCoords.lat.toFixed(4)}°, ${gpsCoords.lon.toFixed(4)}°` : 'Set in Sky Map'}
           </span>
+        </div>
+
+        {/* Auto-Save & Crash-Recovery Checkpoints */}
+        <div
+          id="export-autosave-panel"
+          className={`p-3.5 rounded-xl border space-y-2.5 text-xs ${
+            isCrimson ? 'bg-black border-red-900/50 text-red-400' : 'bg-black/70 border-white/[0.08]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HardDrive className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-[#38B2AC]'}`} />
+              <div>
+                <div className="font-semibold text-xs">Disk Auto-Save & Checkpoints</div>
+                <div className="font-instrument text-[10px] opacity-60">
+                  {isStandalone
+                    ? 'Requires local or cloud Python backend'
+                    : `Saves raw subframes & 32-bit FITS every ${checkpointInterval} frames`}
+                </div>
+              </div>
+            </div>
+
+            <button
+              id="export-autosave-toggle"
+              type="button"
+              role="switch"
+              aria-checked={autosaveEnabled}
+              disabled={isStandalone || activeJob === 'autosave'}
+              onClick={handleToggleAutosave}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-40 ${
+                autosaveEnabled
+                  ? isCrimson
+                    ? 'bg-red-600 border-red-500'
+                    : 'bg-[#38B2AC] border-[#38B2AC]'
+                  : 'bg-white/10 border-white/20'
+              }`}
+              title={autosaveEnabled ? 'Disable Disk Auto-Save' : 'Enable Disk Auto-Save'}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-black transition-transform ${
+                  autosaveEnabled ? 'translate-x-5' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {!isStandalone && (
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+              <span className="font-instrument text-[10px] opacity-65">Checkpoint Interval</span>
+              <div className="flex items-center gap-1">
+                {[5, 10, 20].map((iv) => (
+                  <button
+                    key={iv}
+                    type="button"
+                    disabled={activeJob === 'autosave'}
+                    onClick={() => handleIntervalChange(iv)}
+                    className={`px-2 py-0.5 rounded-md font-instrument text-[10px] border transition-colors ${
+                      checkpointInterval === iv
+                        ? isCrimson
+                          ? 'bg-red-600 text-black border-red-500 font-semibold'
+                          : 'bg-[#E5A93C] text-black border-[#E5A93C] font-semibold'
+                        : 'border-white/10 bg-white/[0.03] opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    {iv}f
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div
+            id="export-last-checkpoint"
+            className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06] text-[11px]"
+          >
+            <div className="min-w-0">
+              <div className="font-instrument text-[10px] opacity-60">Last Checkpoint</div>
+              {lastCheckpoint ? (
+                <div className="font-instrument text-[11px] truncate">
+                  {lastCheckpoint.targetName || 'Session'} · {lastCheckpoint.stackCount}f ·{' '}
+                  {formatCheckpointTime(lastCheckpoint.savedAt)}
+                </div>
+              ) : (
+                <div className="font-instrument text-[11px] opacity-50">No checkpoint saved yet</div>
+              )}
+            </div>
+
+            {!isStandalone && hasResumable && (
+              <button
+                id="export-resume-checkpoint"
+                type="button"
+                disabled={!!activeJob}
+                onClick={handleResume}
+                className={`shrink-0 px-3 py-1.5 rounded-lg font-instrument text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 border transition-colors disabled:opacity-40 ${
+                  completedJob === 'resume'
+                    ? 'bg-[#38B2AC] text-black border-[#38B2AC]'
+                    : isCrimson
+                      ? 'bg-red-950/60 border-red-600/60 text-red-300 hover:bg-red-900/60'
+                      : 'bg-white/[0.06] border-white/15 hover:bg-white/[0.12]'
+                }`}
+              >
+                {activeJob === 'resume' ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : completedJob === 'resume' ? (
+                  <Check className="w-3 h-3" />
+                ) : (
+                  <RotateCcw className="w-3 h-3" />
+                )}
+                <span>{completedJob === 'resume' ? 'Resumed' : 'Resume'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {errorMsg && (

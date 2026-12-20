@@ -7,10 +7,16 @@ satellite streak mask exclusion, and warped border footprint masking.
 
 from __future__ import annotations
 
+import logging
+import os
 import sys
-from typing import Optional, Tuple
+import tempfile
+from pathlib import Path
+from typing import Optional, Tuple, Union
 
 import numpy as np
+
+logger = logging.getLogger("astrolink.stacker")
 
 
 class WelfordStacker:
@@ -203,3 +209,112 @@ class WelfordStacker:
                 total_bytes += arr.nbytes
         total_bytes += sys.getsizeof(self)
         return total_bytes / (1024.0 * 1024.0)
+
+    def save_checkpoint(self, path: Union[str, Path]) -> Path:
+        """Atomically serializes Welford buffers and counters directly to disk without duplicating arrays."""
+        if (
+            self.mean is None
+            or self.m2 is None
+            or self.counts is None
+            or self.weight_sum is None
+            or self.total_frames_processed <= 0
+        ):
+            raise ValueError("Cannot save checkpoint before any frames have been stacked.")
+
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=str(target.parent),
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                # Stream buffers directly into uncompressed npz to avoid extra RAM copies
+                np.savez(
+                    tmp_file,
+                    mean=self.mean,
+                    m2=self.m2,
+                    counts=self.counts,
+                    weight_sum=self.weight_sum,
+                    total_frames_processed=np.array([self.total_frames_processed], dtype=np.int64),
+                    sigma_clip=np.array([self.sigma_clip], dtype=np.float64),
+                    min_samples_for_clip=np.array([self.min_samples_for_clip], dtype=np.int64),
+                    last_clipped_pixels=np.array([self.last_clipped_pixels], dtype=np.int64),
+                    last_weight=np.array([self.last_weight], dtype=np.float64),
+                )
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+
+            os.replace(str(tmp_path), str(target))
+            tmp_path = None
+            return target
+        finally:
+            if tmp_path is not None and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError as exc:
+                    logger.debug("Failed to clean up temporary checkpoint %s: %s", tmp_path, exc)
+
+    def load_checkpoint(self, path: Union[str, Path]) -> int:
+        """Loads Welford buffers and counters from an atomic checkpoint file."""
+        source = Path(path)
+        if not source.is_file():
+            raise FileNotFoundError(f"Checkpoint file not found: {source}")
+
+        required = ("mean", "m2", "counts", "weight_sum", "total_frames_processed")
+        with np.load(source, allow_pickle=False) as data:
+            for key in required:
+                if key not in data.files:
+                    raise ValueError(f"Corrupt checkpoint: missing required key '{key}'.")
+
+            mean = np.array(data["mean"], dtype=self.dtype, copy=True)
+            m2 = np.array(data["m2"], dtype=self.dtype, copy=True)
+            counts = np.array(data["counts"], dtype=np.uint32, copy=True)
+            weight_sum = np.array(data["weight_sum"], dtype=np.float32, copy=True)
+
+            if mean.shape != m2.shape or mean.shape != counts.shape or weight_sum.shape != mean.shape[:2]:
+                raise ValueError(
+                    f"Corrupt checkpoint: mismatched buffer shapes mean={mean.shape}, "
+                    f"m2={m2.shape}, counts={counts.shape}, weight_sum={weight_sum.shape}."
+                )
+
+            total_frames = int(np.asarray(data["total_frames_processed"]).ravel()[0])
+            if total_frames < 0:
+                raise ValueError(f"Corrupt checkpoint: invalid total_frames_processed={total_frames}.")
+
+            sigma_clip = (
+                float(np.asarray(data["sigma_clip"]).ravel()[0])
+                if "sigma_clip" in data.files
+                else self.sigma_clip
+            )
+            min_samples = (
+                int(np.asarray(data["min_samples_for_clip"]).ravel()[0])
+                if "min_samples_for_clip" in data.files
+                else self.min_samples_for_clip
+            )
+            last_clipped = (
+                int(np.asarray(data["last_clipped_pixels"]).ravel()[0])
+                if "last_clipped_pixels" in data.files
+                else 0
+            )
+            last_weight = (
+                float(np.asarray(data["last_weight"]).ravel()[0])
+                if "last_weight" in data.files
+                else 1.0
+            )
+
+        self.shape = tuple(mean.shape)
+        self.mean = mean
+        self.m2 = m2
+        self.counts = counts
+        self.weight_sum = weight_sum
+        self.total_frames_processed = total_frames
+        self.sigma_clip = sigma_clip
+        self.min_samples_for_clip = min_samples
+        self.last_clipped_pixels = last_clipped
+        self.last_weight = last_weight
+        return self.total_frames_processed

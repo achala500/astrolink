@@ -461,47 +461,135 @@ export default function CameraModal({
             </div>
 
             {/* Real Master Calibration Frame Bank */}
-            <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+            <div
+              className={`p-4 rounded-xl border space-y-3 ${
+                isCrimson ? 'bg-black border-red-900/50' : 'bg-white/[0.03] border-white/[0.08]'
+              }`}
+            >
               <div className="flex items-center justify-between">
-                <span className="label-micro opacity-65">CALIBRATION FRAMES (SUBTRACTED PRE-STACK)</span>
+                <div>
+                  <span className="label-micro opacity-65">CALIBRATION LIBRARY (PERSISTED ON DISK)</span>
+                  <div className="text-[10px] opacity-50 mt-0.5">
+                    32-bit FITS masters reload automatically on restart
+                  </div>
+                </div>
                 {(calDark > 0 || calFlat > 0 || calBias > 0) && (
                   <button
                     type="button"
                     onClick={() => onClearCalibration('all')}
-                    className="text-[10px] font-instrument text-[#fca5a5] hover:underline flex items-center gap-1"
+                    className={`text-[10px] font-instrument hover:underline flex items-center gap-1 ${
+                      isCrimson ? 'text-red-400' : 'text-[#fca5a5]'
+                    }`}
                   >
                     <Trash2 className="w-3 h-3" /> Clear All
                   </button>
                 )}
               </div>
 
+              {Array.isArray(calibration?.warnings) && calibration.warnings.length > 0 && (
+                <div
+                  id="calibration-mismatch-alert"
+                  role="alert"
+                  className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${
+                    isCrimson
+                      ? 'bg-red-950/40 border-red-600/60 text-red-300'
+                      : 'bg-[#D93829]/15 border-[#D93829]/50 text-[#fca5a5]'
+                  }`}
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="font-semibold uppercase tracking-wider text-[10px]">
+                      Calibration Shape Mismatch
+                    </div>
+                    {calibration.warnings.map((warn, idx) => (
+                      <div key={`${warn.code || 'warn'}-${warn.frameType || idx}`} className="leading-snug opacity-90">
+                        {warn.message}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'dark', label: 'Darks', count: calDark, hint: 'Sensor thermal noise' },
-                  { id: 'flat', label: 'Flats', count: calFlat, hint: 'Lens dust & vignette' },
-                  { id: 'bias', label: 'Biases', count: calBias, hint: 'Readout pattern' },
-                ].map((cal) => (
-                  <label
-                    key={cal.id}
-                    className="p-3 rounded-xl border border-white/10 bg-black/60 hover:border-white/25 cursor-pointer flex flex-col gap-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold">{cal.label}</span>
-                      <span className="font-instrument text-[10px] text-[#E5A93C]">{cal.count}</span>
-                    </div>
-                    <span className="text-[10px] opacity-55">{cal.hint}</span>
-                    <input
-                      type="file"
-                      multiple
-                      accept=".fits,.fit,.cr2,.cr3,.nef,.arw,.dng,.tif,.tiff,.jpg,.jpeg,.png"
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files?.length) onUploadCalibration(cal.id, e.target.files);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                ))}
+                  {
+                    id: 'dark',
+                    label: 'Darks',
+                    count: calDark,
+                    shape: calibration?.darkShape,
+                    persisted: Boolean(calibration?.persisted?.dark),
+                    hint: 'Sensor thermal noise',
+                  },
+                  {
+                    id: 'flat',
+                    label: 'Flats',
+                    count: calFlat,
+                    shape: calibration?.flatShape,
+                    persisted: Boolean(calibration?.persisted?.flat),
+                    hint: 'Lens dust & vignette',
+                  },
+                  {
+                    id: 'bias',
+                    label: 'Biases',
+                    count: calBias,
+                    shape: calibration?.biasShape,
+                    persisted: Boolean(calibration?.persisted?.bias),
+                    hint: 'Readout pattern',
+                  },
+                ].map((cal) => {
+                  const shapeText =
+                    Array.isArray(cal.shape) && cal.shape.length >= 2
+                      ? `${cal.shape[1]}×${cal.shape[0]}`
+                      : null;
+                  return (
+                    <label
+                      key={cal.id}
+                      className={`p-3 rounded-xl border cursor-pointer flex flex-col gap-1 transition-colors ${
+                        isCrimson
+                          ? 'border-red-900/50 bg-black hover:border-red-500/60'
+                          : 'border-white/10 bg-black/60 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold">{cal.label}</span>
+                        <span
+                          className={`font-instrument text-[10px] ${
+                            isCrimson ? 'text-red-400' : 'text-[#E5A93C]'
+                          }`}
+                        >
+                          {cal.count}
+                        </span>
+                      </div>
+                      <span className="text-[10px] opacity-55">{cal.hint}</span>
+                      {cal.count > 0 && (
+                        <div className="mt-1 pt-1 border-t border-white/10 flex items-center justify-between gap-1 text-[9px] font-instrument">
+                          <span className="opacity-70">{shapeText || 'Loaded'}</span>
+                          {cal.persisted && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded uppercase tracking-wider ${
+                                isCrimson
+                                  ? 'bg-red-950/60 text-red-400 border border-red-900/60'
+                                  : 'bg-[#38B2AC]/15 text-[#38B2AC]'
+                              }`}
+                            >
+                              Saved
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <input
+                        type="file"
+                        multiple
+                        accept=".fits,.fit,.cr2,.cr3,.nef,.arw,.dng,.tif,.tiff,.jpg,.jpeg,.png"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files?.length) onUploadCalibration(cal.id, e.target.files);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  );
+                })}
               </div>
             </div>
           </div>

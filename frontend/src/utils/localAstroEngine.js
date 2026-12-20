@@ -389,6 +389,7 @@ export class LocalAstroEngine {
     ];
     this.lastHistogram = { r: [], g: [], b: [] };
     this.lastComputeMs = 0;
+    this.lastAlertMessage = null;
     this.subframes = [];
     this.settings = { ...DEFAULT_LOCAL_RENDER_SETTINGS };
     this.calibration = {
@@ -398,7 +399,12 @@ export class LocalAstroEngine {
       darkCount: 0,
       flatCount: 0,
       biasCount: 0,
+      darkDims: null,
+      flatDims: null,
+      biasDims: null,
     };
+    this.calibrationUploadWarnings = {};
+    this.calibrationLightWarnings = [];
   }
 
   reset() {
@@ -417,6 +423,7 @@ export class LocalAstroEngine {
     this.refPreviewUrl = null;
     this.lastPreviewUrl = null;
     this.lastFwhm = 0;
+    this.lastAlertMessage = null;
     this.lastZoneFwhm = [
       [0, 0, 0],
       [0, 0, 0],
@@ -433,10 +440,27 @@ export class LocalAstroEngine {
     }
     const { rgb, width, height } = await decodeFileToRgbFloat32(file);
     const keyCount = `${ftype}Count`;
-    if (!this.calibration[ftype] || this.calibration[ftype].length !== rgb.length) {
+    const dimsKey = `${ftype}Dims`;
+    if (this.calibration[ftype] && this.calibration[ftype].length !== rgb.length) {
+      const existingDims = this.calibration[dimsKey] || [];
+      const expectedShape = existingDims.length === 2 ? [existingDims[1], existingDims[0], 3] : [];
+      const incomingShape = [height, width, 3];
+      const warning = {
+        code: 'calibration_shape_mismatch',
+        frameType: ftype,
+        expectedShape,
+        incomingShape,
+        message: `Master ${ftype} shape mismatch: existing master is ${existingDims[0] || '?'}×${existingDims[1] || '?'}, incoming frame is ${width}×${height}. Clear existing ${ftype} master first.`,
+        timestamp: new Date().toISOString(),
+      };
+      this.calibrationUploadWarnings[ftype] = warning;
+      this.lastAlertMessage = warning.message;
+      return { ...this.getCalibrationStatus(), accepted: false, warning };
+    }
+    if (!this.calibration[ftype]) {
       this.calibration[ftype] = rgb;
       this.calibration[keyCount] = 1;
-      this.calibration[`${ftype}Dims`] = [width, height];
+      this.calibration[dimsKey] = [width, height];
     } else {
       const n = this.calibration[keyCount] + 1;
       const acc = this.calibration[ftype];
@@ -445,7 +469,8 @@ export class LocalAstroEngine {
       }
       this.calibration[keyCount] = n;
     }
-    return this.getCalibrationStatus();
+    delete this.calibrationUploadWarnings[ftype];
+    return { ...this.getCalibrationStatus(), accepted: true, warning: null };
   }
 
   clearCalibration(frameType = 'all') {
@@ -454,16 +479,34 @@ export class LocalAstroEngine {
       if (t in this.calibration) {
         this.calibration[t] = null;
         this.calibration[`${t}Count`] = 0;
+        this.calibration[`${t}Dims`] = null;
+        delete this.calibrationUploadWarnings[t];
       }
+    }
+    if (frameType === 'all') {
+      this.calibrationLightWarnings = [];
+    } else {
+      this.calibrationLightWarnings = this.calibrationLightWarnings.filter((w) => w.frameType !== frameType);
     }
     return this.getCalibrationStatus();
   }
 
   getCalibrationStatus() {
+    const warnings = [
+      ...Object.values(this.calibrationUploadWarnings),
+      ...this.calibrationLightWarnings,
+    ];
+    const toShape = (dims) => (Array.isArray(dims) && dims.length === 2 ? [dims[1], dims[0], 3] : null);
     return {
       darkCount: this.calibration.darkCount,
       flatCount: this.calibration.flatCount,
       biasCount: this.calibration.biasCount,
+      darkShape: toShape(this.calibration.darkDims),
+      flatShape: toShape(this.calibration.flatDims),
+      biasShape: toShape(this.calibration.biasDims),
+      persisted: { dark: false, flat: false, bias: false },
+      warnings,
+      lastWarning: warnings.length ? warnings[warnings.length - 1] : null,
       ramMb: Number(
         (
           ((this.calibration.dark?.byteLength || 0) +
@@ -475,21 +518,50 @@ export class LocalAstroEngine {
     };
   }
 
-  _applyCalibration(rgb) {
+  _applyCalibration(rgb, width, height) {
     const cal = this.calibration;
+    this.calibrationLightWarnings = [];
     if (!cal.darkCount && !cal.biasCount && !cal.flatCount) return rgb;
     const out = new Float32Array(rgb);
-    if (cal.darkCount > 0 && cal.dark && cal.dark.length === out.length) {
-      for (let i = 0; i < out.length; i++) out[i] = Math.max(0, out[i] - cal.dark[i]);
-    } else if (cal.biasCount > 0 && cal.bias && cal.bias.length === out.length) {
-      for (let i = 0; i < out.length; i++) out[i] = Math.max(0, out[i] - cal.bias[i]);
+
+    const recordMismatch = (ftype, dims) => {
+      this.calibrationLightWarnings.push({
+        code: 'light_calibration_shape_mismatch',
+        frameType: ftype,
+        masterShape: Array.isArray(dims) ? [dims[1], dims[0], 3] : null,
+        lightShape: [height, width, 3],
+        message: `Calibration skipped for Master ${ftype.toUpperCase()}: master is ${dims?.[0] || '?'}×${dims?.[1] || '?'}, incoming light frame is ${width}×${height}.`,
+        timestamp: new Date().toISOString(),
+      });
+    };
+
+    let darkApplied = false;
+    if (cal.darkCount > 0 && cal.dark) {
+      if (cal.dark.length === out.length) {
+        for (let i = 0; i < out.length; i++) out[i] = Math.max(0, out[i] - cal.dark[i]);
+        darkApplied = true;
+      } else {
+        recordMismatch('dark', cal.darkDims);
+      }
     }
 
-    if (cal.flatCount > 0 && cal.flat && cal.flat.length === out.length) {
-      const fMed = Math.max(1e-4, quickMedian(cal.flat));
-      for (let i = 0; i < out.length; i++) {
-        const gain = Math.max(0.15, Math.min(4.0, cal.flat[i] / fMed));
-        out[i] = clamp01(out[i] / gain);
+    if (!darkApplied && cal.biasCount > 0 && cal.bias) {
+      if (cal.bias.length === out.length) {
+        for (let i = 0; i < out.length; i++) out[i] = Math.max(0, out[i] - cal.bias[i]);
+      } else {
+        recordMismatch('bias', cal.biasDims);
+      }
+    }
+
+    if (cal.flatCount > 0 && cal.flat) {
+      if (cal.flat.length === out.length) {
+        const fMed = Math.max(1e-4, quickMedian(cal.flat));
+        for (let i = 0; i < out.length; i++) {
+          const gain = Math.max(0.15, Math.min(4.0, cal.flat[i] / fMed));
+          out[i] = clamp01(out[i] / gain);
+        }
+      } else {
+        recordMismatch('flat', cal.flatDims);
       }
     }
     return out;
@@ -498,7 +570,37 @@ export class LocalAstroEngine {
   async ingestFile(file, exposureSeconds = 15.0) {
     const t0 = performance.now();
     const { rgb, width, height } = await decodeFileToRgbFloat32(file);
-    const calibrated = this._applyCalibration(rgb);
+
+    // Protect active stack from accidental dimension changes instead of wiping buffers
+    if (this.mean !== null && (this.width !== width || this.height !== height)) {
+      const msg = `Dimension mismatch (${file?.name || 'frame'}): expected ${this.width}×${this.height}, got ${width}×${height}. Frame rejected to protect active stack.`;
+      this.rejectedFrames += 1;
+      this.lastAlertMessage = msg;
+      this.subframes.push({
+        index: this.subframes.length + 1,
+        filename: file?.name || `frame_${this.subframes.length + 1}.jpg`,
+        status: 'rejected',
+        reason: 'dimension_mismatch',
+        eccentricity: 0,
+        fwhm: 0,
+        score: 0,
+        weight: 0,
+        drift: [0, 0],
+        clippedPixels: 0,
+        satellitePixels: 0,
+        computeMs: Number((performance.now() - t0).toFixed(1)),
+      });
+      if (this.subframes.length > 200) this.subframes = this.subframes.slice(-200);
+      return {
+        accepted: false,
+        reason: 'dimension_mismatch',
+        details: msg,
+        preview: this.lastPreviewUrl,
+        telemetry: this.buildTelemetry(),
+      };
+    }
+
+    const calibrated = this._applyCalibration(rgb, width, height);
     const nPixels = width * height;
     const lum = rgbToLuminance(calibrated, nPixels);
 
@@ -510,7 +612,7 @@ export class LocalAstroEngine {
     let aligned = calibrated;
     let footprint = null;
 
-    if (this.mean === null || this.width !== width || this.height !== height) {
+    if (this.mean === null) {
       this.width = width;
       this.height = height;
       this.mean = new Float32Array(width * height * 3);
@@ -576,6 +678,9 @@ export class LocalAstroEngine {
     this.lastClippedPixels = clipped;
     this.lastFwhm = fwhmInfo.fwhm;
     this.lastZoneFwhm = fwhmInfo.zoneGrid;
+    this.lastAlertMessage = this.calibrationLightWarnings.length
+      ? this.calibrationLightWarnings[0].message
+      : null;
 
     const rendered = this.renderMaster();
     const totalMs = Number((performance.now() - t0).toFixed(1));
@@ -1153,7 +1258,7 @@ export class LocalAstroEngine {
       renderSettings: { ...this.settings },
       calibration: this.getCalibrationStatus(),
       subframes: this.subframes.slice(-30),
-      alertMessage: null,
+      alertMessage: this.lastAlertMessage,
       intervalometerRunning: false,
       license: { isUnlimited: true, tier: 'Browser Local Engine', isValid: true },
     };
