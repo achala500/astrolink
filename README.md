@@ -56,7 +56,6 @@ peaceful-kepler/
 ├── koyeb.yaml              # Koyeb free tier deployment
 ├── Procfile                # Heroku-style process declaration
 ├── .github/workflows/      # Automated CI/CD, multi-platform binaries & GHCR Docker publish
-├── example_license.key     # Pre-signed valid offline lifetime license key
 └── requirements.txt        # Pinned Python dependencies
 ```
 
@@ -123,7 +122,7 @@ AstroLink operates **100% offline with zero external network pings**.
 
 ### Activate a License
 
-1. **Via Key File**: Place your `license.key` in the application directory or `~/.astrolink/license.key`. (An `example_license.key` is provided in the repository).
+1. **Via Key File**: Place your `license.key` in the application directory or `~/.astrolink/license.key`.
 2. **Via Environment Variable**:
    ```bash
    export ASTROLINK_LICENSE="<base64-license-key>"
@@ -138,8 +137,9 @@ AstroLink operates **100% offline with zero external network pings**.
 ### Minting New License Keys (CLI)
 
 ```bash
-# Mint a lifetime license
-python -m backend.app.licensing mint "Dr. Elena Vance" "lifetime"
+# Mint a lifetime license (requires external Ed25519 private signing key)
+ASTROLINK_SIGNING_PRIVATE_KEY_HEX="<64-hex-char-private-key>" \
+  python -m backend.app.licensing mint "Dr. Elena Vance" "lifetime"
 
 # Verify a license string offline
 python -m backend.app.licensing verify "<base64-license-key>"

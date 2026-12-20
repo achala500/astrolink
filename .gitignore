@@ -29,7 +29,6 @@ dist/
 
 # AstroLink Local Data & Keys
 *.key
-!example_license.key
 .astrolink/
 
 # IDEs & System
