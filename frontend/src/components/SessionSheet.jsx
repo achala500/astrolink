@@ -14,6 +14,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import AccessibleDialog from './ui/AccessibleDialog';
 
 export default function SessionSheet({
   isOpen,
@@ -59,39 +60,40 @@ export default function SessionSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-auto">
-      <div
-        onClick={onClose}
-        className="absolute inset-0 bg-black/80 backdrop-blur-md transition-opacity"
-      />
+    <AccessibleDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      isCrimson={isCrimson}
+      backdropClassName="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md transition-opacity pointer-events-auto"
+      panelClassName={`relative z-10 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
+        isCrimson
+          ? 'bg-black/95 border-red-900/50 text-red-400'
+          : 'instrument-panel text-[#F4F3EF]'
+      }`}
+    >
+      {({ titleId }) => (
+        <>
+          <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
 
-      <div
-        className={`relative z-10 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
-          isCrimson
-            ? 'bg-black/95 border-red-900/50 text-red-400'
-            : 'instrument-panel text-[#F4F3EF]'
-        }`}
-      >
-        <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
-
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
-              <Camera className="w-5 h-5" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
+                <Camera className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 id={titleId} className="text-sm font-semibold tracking-tight">Capture Configurator</h2>
+                <p className="font-instrument text-[10px] opacity-55">USB PTP Intervalometer & Hot-Folder Trigger</p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight">Capture Configurator</h2>
-              <p className="font-instrument text-[10px] opacity-55">USB PTP Intervalometer & Hot-Folder Trigger</p>
-            </div>
+            <button
+              type="button"
+              aria-label="Close capture configurator"
+              onClick={onClose}
+              className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
         <div className="p-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between text-xs">
           <div className="flex items-center gap-2.5">
@@ -281,7 +283,8 @@ export default function SessionSheet({
             </button>
           )}
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }

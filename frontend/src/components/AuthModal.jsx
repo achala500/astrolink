@@ -11,6 +11,7 @@ import {
   onAuthStateChanged,
 } from '../config/firebase';
 import { soundEngine } from '../utils/audio';
+import AccessibleDialog from './ui/AccessibleDialog';
 
 const PROFILE_STORAGE_KEY = 'astrolink_observer_profile';
 
@@ -109,32 +110,37 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div
-        className={`w-full max-w-md rounded-2xl border shadow-2xl p-6 max-h-[90vh] overflow-y-auto ${
-          isCrimson
-            ? 'bg-black border-red-900/60 text-red-400'
-            : 'instrument-panel text-[#F4F3EF]'
-        }`}
-      >
-        <div className="flex items-center justify-between mb-5 pb-3 border-b border-white/[0.08]">
-          <div className="flex items-center gap-2.5">
-            <User className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight">Observer Profile & Optics</h2>
-              <p className="font-instrument text-[10px] opacity-55">
-                Stored locally in browser & FITS headers
-              </p>
+    <AccessibleDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      isCrimson={isCrimson}
+      panelClassName={`w-full max-w-md rounded-2xl border shadow-2xl p-6 max-h-[90vh] overflow-y-auto ${
+        isCrimson
+          ? 'bg-black border-red-900/60 text-red-400'
+          : 'instrument-panel text-[#F4F3EF]'
+      }`}
+    >
+      {({ titleId }) => (
+        <>
+          <div className="flex items-center justify-between mb-5 pb-3 border-b border-white/[0.08]">
+            <div className="flex items-center gap-2.5">
+              <User className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+              <div>
+                <h2 id={titleId} className="text-sm font-semibold tracking-tight">Observer Profile & Optics</h2>
+                <p className="font-instrument text-[10px] opacity-55">
+                  Stored locally in browser & FITS headers
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              aria-label="Close observer profile dialog"
+              onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
         {/* Real Local Observer & Optics Setup */}
         <form onSubmit={handleSaveProfile} className="space-y-3 mb-5">
@@ -265,7 +271,8 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
             Zero-Cloud Mode Active: observer profile, FITS metadata, stacking, and exports stay private on your station without third-party auth keys.
           </div>
         )}
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }

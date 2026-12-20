@@ -19,6 +19,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import AccessibleDialog from './ui/AccessibleDialog';
 
 const CATEGORIES = [
   { id: 'bug', label: 'Bug Report', icon: Bug },
@@ -285,23 +286,27 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
         <span className="font-instrument text-[10px] uppercase tracking-wider hidden sm:inline">Report</span>
       </button>
 
-      {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div
-            className={`relative w-full max-w-lg rounded-2xl p-6 border shadow-2xl max-h-[90vh] flex flex-col ${
-              isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
-            }`}
-          >
+      <AccessibleDialog
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        isCrimson={isCrimson}
+        panelClassName={`relative w-full max-w-lg rounded-2xl p-6 border shadow-2xl max-h-[90vh] flex flex-col ${
+          isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+        }`}
+      >
+        {({ titleId }) => (
+          <>
             <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] flex-shrink-0">
               <div className="flex items-center gap-2.5">
                 <MessageCircle className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
                 <div>
-                  <h2 className="text-sm font-semibold">Diagnostics & Bug Hub</h2>
+                  <h2 id={titleId} className="text-sm font-semibold">Diagnostics & Bug Hub</h2>
                   <p className="font-instrument text-[10px] opacity-55">Telemetry Snapshot & Screenshot Triage</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Close diagnostics and bug hub"
                 onClick={() => {
                   soundEngine.playClick();
                   setIsOpen(false);
@@ -531,27 +536,28 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                 )}
               </div>
             )}
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AccessibleDialog>
 
-      {previewImage && (
-        <div
+      <AccessibleDialog
+        isOpen={Boolean(previewImage)}
+        onClose={() => setPreviewImage(null)}
+        title="Diagnostic Screenshot Preview"
+        isCrimson={isCrimson}
+        backdropClassName="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/90 backdrop-blur-lg"
+        panelClassName="relative max-w-4xl max-h-[90vh] rounded-2xl overflow-hidden border border-white/20"
+      >
+        <img src={previewImage || ''} alt="Diagnostic Screenshot" className="max-w-full max-h-[85vh] object-contain" />
+        <button
+          type="button"
+          aria-label="Close screenshot preview"
           onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-lg"
+          className="absolute top-3 right-3 p-2 rounded-full bg-black/70 text-white"
         >
-          <div className="relative max-w-4xl max-h-[90vh] rounded-2xl overflow-hidden border border-white/20">
-            <img src={previewImage} alt="Diagnostic Screenshot" className="max-w-full max-h-[85vh] object-contain" />
-            <button
-              type="button"
-              onClick={() => setPreviewImage(null)}
-              className="absolute top-3 right-3 p-2 rounded-full bg-black/70 text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-      )}
+          <X className="w-5 h-5" />
+        </button>
+      </AccessibleDialog>
     </>
   );
 }

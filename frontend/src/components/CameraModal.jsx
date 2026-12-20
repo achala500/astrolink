@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { generateQrMatrix } from '../utils/qrcode';
 import { soundEngine } from '../utils/audio';
+import AccessibleDialog from './ui/AccessibleDialog';
 
 export default function CameraModal({
   isOpen,
@@ -221,34 +222,39 @@ export default function CameraModal({
   const calBias = calibration?.biasCount || 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div
-        className={`relative w-full max-w-xl rounded-2xl p-6 border shadow-2xl max-h-[90vh] flex flex-col ${
-          isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
-        }`}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] flex-shrink-0">
-          <div className="flex items-center gap-2.5">
-            <Camera className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight">Devices, Calibration & Cloud Hub</h2>
-              <p className="font-instrument text-[10px] opacity-55">
-                {isStandalone ? 'On-Device Browser Engine' : `Station Connected · ${backendUrl || window.location.host}`}
-              </p>
+    <AccessibleDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      isCrimson={isCrimson}
+      panelClassName={`relative w-full max-w-xl rounded-2xl p-6 border shadow-2xl max-h-[90vh] flex flex-col ${
+        isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+      }`}
+    >
+      {({ titleId }) => (
+        <>
+          {/* Header */}
+          <div className="flex items-center justify-between pb-4 border-b border-white/[0.08] flex-shrink-0">
+            <div className="flex items-center gap-2.5">
+              <Camera className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+              <div>
+                <h2 id={titleId} className="text-sm font-semibold tracking-tight">Devices, Calibration & Cloud Hub</h2>
+                <p className="font-instrument text-[10px] opacity-55">
+                  {isStandalone ? 'On-Device Browser Engine' : `Station Connected · ${backendUrl || window.location.host}`}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              aria-label="Close devices, calibration, and cloud hub"
+              onClick={() => {
+                soundEngine.playClick();
+                onClose();
+              }}
+              className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onClose();
-            }}
-            className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
         {/* 5 Real Connection Tabs */}
         <div className="flex flex-wrap gap-1.5 my-4 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07] flex-shrink-0">
@@ -673,7 +679,8 @@ export default function CameraModal({
             Done
           </button>
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </AccessibleDialog>
   );
 }
