@@ -876,21 +876,54 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-raw_origins = os.environ.get("ASTROLINK_ALLOWED_ORIGINS", "*").strip()
-if raw_origins == "*" or not raw_origins:
-    cors_origins = ["*"]
-    cors_credentials = False
-else:
-    cors_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
-    cors_credentials = True
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins,
-    allow_credentials=cors_credentials,
-    allow_methods=["*"],
-    allow_headers=["*"],
+DEFAULT_CORS_ORIGINS: Tuple[str, ...] = (
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
 )
+CORS_ALLOWED_METHODS: List[str] = ["GET", "POST", "OPTIONS", "HEAD"]
+CORS_ALLOWED_HEADERS: List[str] = ["Content-Type", "Authorization"]
+
+
+def resolve_cors_config(raw_origins: Optional[str] = None) -> Tuple[List[str], bool]:
+    """Resolves CORS allowed origins and credentials policy from ASTROLINK_ALLOWED_ORIGINS.
+
+    Defaults to explicit localhost origins when unset, empty, or whitespace-only.
+    Never enables allow_credentials when '*' is present in the origin list, and
+    emits a startup warning if an operator explicitly configures wildcard CORS.
+    """
+    if raw_origins is None:
+        raw_origins = os.environ.get("ASTROLINK_ALLOWED_ORIGINS", "")
+
+    parsed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+    if not parsed_origins:
+        return list(DEFAULT_CORS_ORIGINS), True
+
+    if "*" in parsed_origins:
+        logger.warning(
+            "ASTROLINK_ALLOWED_ORIGINS includes '*'; wildcard cross-origin access is enabled "
+            "(allow_credentials disabled). Set explicit origin(s) for production or LAN deployments."
+        )
+        return parsed_origins, False
+
+    return parsed_origins, True
+
+
+def configure_cors(target_app: FastAPI, raw_origins: Optional[str] = None) -> Tuple[List[str], bool]:
+    """Attaches CORSMiddleware with resolved origins and explicit method/header allowlists."""
+    cors_origins, cors_credentials = resolve_cors_config(raw_origins)
+    target_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=cors_credentials,
+        allow_methods=CORS_ALLOWED_METHODS,
+        allow_headers=CORS_ALLOWED_HEADERS,
+    )
+    return cors_origins, cors_credentials
+
+
+configure_cors(app)
 
 
 # =====================================================================

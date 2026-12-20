@@ -21,6 +21,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080
+# Optional: set ASTROLINK_ALLOWED_ORIGINS to a comma-separated list of remote frontend
+# origins (e.g. "https://example.github.io"). When unset or empty, defaults to explicit
+# localhost origins (http://localhost:8080, http://127.0.0.1:8080, http://localhost:5173,
+# http://127.0.0.1:5173).
 
 # Install required system shared libraries for OpenCV, LibRaw, and camera tethering
 RUN apt-get update && apt-get install -y --no-install-recommends \
