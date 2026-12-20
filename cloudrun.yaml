@@ -19,6 +19,8 @@ spec:
           env:
             - name: PYTHONUNBUFFERED
               value: "1"
+            - name: ASTROLINK_ENABLE_NETWORK_HARDWARE
+              value: "false"
           resources:
             limits:
               cpu: "2"

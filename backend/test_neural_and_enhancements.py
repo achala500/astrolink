@@ -20,11 +20,13 @@ from fastapi.testclient import TestClient
 
 from backend.app.hardware.intervalometer import CameraIntervalometer
 from backend.app.hardware.network_devices import (
+    _alpaca_request,
     _validate_host,
     get_alpaca_mount_status,
     probe_alpaca_server,
     probe_indi_server,
     slew_alpaca_mount,
+    validate_network_target,
 )
 from backend.app.main import app, intervalometer, session
 from backend.app.pipeline.alignment import align_frame, build_reference_anchor
@@ -276,7 +278,7 @@ def test_production_intervalometer_never_fabricates_frames() -> None:
     interv.disconnect()
 
 
-def test_network_hardware_alpaca_and_indi_probes() -> None:
+def test_network_hardware_alpaca_and_indi_probes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verifies ASCOM Alpaca HTTP JSON probe/mount slew and INDI TCP XML probe using loopback mocks."""
     with pytest.raises(ValueError):
         _validate_host("127.0.0.1/badpath")
@@ -337,6 +339,9 @@ def test_network_hardware_alpaca_and_indi_probes() -> None:
 
     t_indi = threading.Thread(target=_indi_worker, daemon=True)
     t_indi.start()
+
+    monkeypatch.setenv("ASTROLINK_ALLOWED_HARDWARE_CIDRS", "127.0.0.1/32")
+    monkeypatch.setenv("ASTROLINK_ALLOWED_HARDWARE_PORTS", f"{alpaca_port},{indi_port}")
 
     try:
         alp_probe = probe_alpaca_server("127.0.0.1", port=alpaca_port)
@@ -454,3 +459,186 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
         # Cleanup
         session.calibration.clear("all")
         intervalometer.stop_sequence()
+
+
+def test_network_hardware_blocks_disallowed_ip_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifies link-local, metadata, unspecified, multicast, reserved, IPv4-mapped IPv6, and cloud-blocked IPs raise ValueError."""
+    monkeypatch.delenv("ASTROLINK_ALLOWED_HARDWARE_CIDRS", raising=False)
+    monkeypatch.delenv("ASTROLINK_ALLOWED_HARDWARE_PORTS", raising=False)
+    monkeypatch.delenv("ASTROLINK_CLOUD_MODE", raising=False)
+    monkeypatch.delenv("ASTROLINK_ENABLE_NETWORK_HARDWARE", raising=False)
+
+    always_blocked = [
+        "169.254.169.254",
+        "fe80::1",
+        "0.0.0.0",
+        "::",
+        "224.0.0.1",
+        "240.0.0.1",
+        "::ffff:169.254.169.254",
+    ]
+    for bad_host in always_blocked:
+        with pytest.raises(ValueError):
+            probe_alpaca_server(bad_host, port=11111)
+        with pytest.raises(ValueError):
+            get_alpaca_mount_status(bad_host, port=11111)
+        with pytest.raises(ValueError):
+            slew_alpaca_mount(bad_host, port=11111, ra_hours=5.0, dec_deg=10.0)
+        with pytest.raises(ValueError):
+            probe_indi_server(bad_host, port=7624)
+
+    # Local field-station mode still allows RFC1918 LAN observatory devices on standard ports
+    lan_target = validate_network_target("192.168.1.50", 11111, protocol="alpaca")
+    assert lan_target.resolved_ip == "192.168.1.50"
+    indi_target = validate_network_target("192.168.1.50", 7624, protocol="indi")
+    assert indi_target.resolved_ip == "192.168.1.50"
+
+    # Cloud mode blocks loopback and private RFC1918/ULA addresses by default
+    monkeypatch.setenv("ASTROLINK_CLOUD_MODE", "true")
+    cloud_blocked = [
+        "127.0.0.1",
+        "::1",
+        "::ffff:127.0.0.1",
+        "10.0.0.5",
+        "172.16.0.10",
+        "192.168.1.50",
+        "fd00::1",
+    ]
+    for bad_host in cloud_blocked:
+        with pytest.raises(ValueError):
+            probe_alpaca_server(bad_host, port=11111)
+        with pytest.raises(ValueError):
+            get_alpaca_mount_status(bad_host, port=11111)
+        with pytest.raises(ValueError):
+            slew_alpaca_mount(bad_host, port=11111, ra_hours=5.0, dec_deg=10.0)
+        with pytest.raises(ValueError):
+            probe_indi_server(bad_host, port=7624)
+
+    # Explicit allowlist permits matching range in cloud mode, while rejecting non-matching and metadata IPs
+    monkeypatch.setenv("ASTROLINK_ALLOWED_HARDWARE_CIDRS", "192.168.1.0/24")
+    allowed_target = validate_network_target("192.168.1.50", 11111, protocol="alpaca")
+    assert allowed_target.resolved_ip == "192.168.1.50"
+    with pytest.raises(ValueError):
+        validate_network_target("10.0.0.5", 11111, protocol="alpaca")
+    with pytest.raises(ValueError):
+        validate_network_target("169.254.169.254", 11111, protocol="alpaca")
+
+
+def test_network_hardware_port_allowlist_dns_pinning_and_error_sanitization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies default port restrictions, single-lookup DNS pinning with Host header, and error sanitization."""
+    monkeypatch.delenv("ASTROLINK_ALLOWED_HARDWARE_CIDRS", raising=False)
+    monkeypatch.delenv("ASTROLINK_ALLOWED_HARDWARE_PORTS", raising=False)
+    monkeypatch.delenv("ASTROLINK_CLOUD_MODE", raising=False)
+    monkeypatch.delenv("ASTROLINK_ENABLE_NETWORK_HARDWARE", raising=False)
+
+    # Disallowed ports rejected by default
+    with pytest.raises(ValueError):
+        probe_alpaca_server("127.0.0.1", port=8080)
+    with pytest.raises(ValueError):
+        probe_indi_server("127.0.0.1", port=22)
+
+    real_getaddrinfo = socket.getaddrinfo
+
+    # DNS failure returns generic ValueError without leaking internal resolver error text
+    def _failing_getaddrinfo(*args, **kwargs):
+        raise socket.gaierror(socket.EAI_NONAME, "internal-resolver-secret.corp NXDOMAIN")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _failing_getaddrinfo)
+    with pytest.raises(ValueError) as exc_info:
+        probe_alpaca_server("nonexistent.invalid", port=11111)
+    assert "internal-resolver-secret" not in str(exc_info.value)
+
+    # Mock server that checks Host header and returns an HTTP 500 with sensitive body
+    seen_hosts = []
+
+    class InspectingHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args) -> None:
+            return
+
+        def do_GET(self) -> None:
+            seen_hosts.append(self.headers.get("Host"))
+            if self.path == "/secret-error":
+                self.send_response(500)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"SECRET_INTERNAL_TOKEN=sk-live-99999")
+                return
+            self.send_response(500)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"SENSITIVE_BACKEND_STACKTRACE_LEAK")
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), InspectingHandler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+
+    hostname_lookups = 0
+    connect_hosts = []
+
+    def _pinned_getaddrinfo(host, p, *args, **kwargs):
+        nonlocal hostname_lookups
+        if host == "observatory.local":
+            hostname_lookups += 1
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", int(p)))]
+        connect_hosts.append(host)
+        return real_getaddrinfo(host, p, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", _pinned_getaddrinfo)
+    monkeypatch.setenv("ASTROLINK_ALLOWED_HARDWARE_CIDRS", "127.0.0.1/32")
+    monkeypatch.setenv("ASTROLINK_ALLOWED_HARDWARE_PORTS", str(port))
+
+    try:
+        # _alpaca_request must not leak raw response body and must pin connection to resolved IP
+        with pytest.raises(RuntimeError) as req_exc:
+            _alpaca_request("observatory.local", port, "GET", "/secret-error")
+        assert "SECRET_INTERNAL_TOKEN" not in str(req_exc.value)
+        assert "500" in str(req_exc.value)
+        assert hostname_lookups == 1
+        assert connect_hosts[-1] == "127.0.0.1"
+        assert seen_hosts[-1] == f"observatory.local:{port}"
+
+        # probe_alpaca_server resolves once and returns sanitized error without leaking body
+        probe_res = probe_alpaca_server("observatory.local", port=port)
+        assert probe_res["reachable"] is False
+        assert "SENSITIVE_BACKEND_STACKTRACE_LEAK" not in str(probe_res["error"])
+        assert hostname_lookups == 2
+        assert connect_hosts[-1] == "127.0.0.1"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_network_hardware_routes_cloud_gating_and_active_mount_revalidation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies hardware routes return 403 when disabled in cloud mode and re-validate active_mount."""
+    monkeypatch.setenv("ASTROLINK_ENABLE_NETWORK_HARDWARE", "false")
+    with TestClient(app) as client:
+        session.reset()
+        assert client.post("/api/hardware/probe-network", json={"host": "127.0.0.1", "port": 11111}).status_code == 403
+        assert client.post("/api/hardware/mount/connect", json={"host": "127.0.0.1", "port": 11111}).status_code == 403
+        assert client.get("/api/hardware/mount/status").status_code == 403
+        assert client.post("/api/hardware/mount/slew", json={"raHours": 5.0, "decDeg": 10.0}).status_code == 403
+
+    monkeypatch.setenv("ASTROLINK_ENABLE_NETWORK_HARDWARE", "true")
+    monkeypatch.delenv("ASTROLINK_CLOUD_MODE", raising=False)
+    monkeypatch.delenv("ASTROLINK_ALLOWED_HARDWARE_CIDRS", raising=False)
+    monkeypatch.delenv("ASTROLINK_ALLOWED_HARDWARE_PORTS", raising=False)
+    with TestClient(app) as client:
+        session.reset()
+        # Simulate a stale or tampered active_mount pointing at cloud metadata
+        session.active_mount = {"host": "169.254.169.254", "port": 11111, "deviceNumber": 0}
+        status_resp = client.get("/api/hardware/mount/status")
+        assert status_resp.status_code == 400
+        slew_resp = client.post("/api/hardware/mount/slew", json={"raHours": 5.0, "decDeg": 10.0})
+        assert slew_resp.status_code == 400
+
+        # Simulate a disallowed port on active_mount
+        session.active_mount = {"host": "127.0.0.1", "port": 8080, "deviceNumber": 0}
+        assert client.get("/api/hardware/mount/status").status_code == 400
+        assert client.post("/api/hardware/mount/slew", json={"raHours": 5.0, "decDeg": 10.0}).status_code == 400
+        session.active_mount = None
+

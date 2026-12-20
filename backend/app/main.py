@@ -50,6 +50,7 @@ from backend.app.hardware.detector import camera_detector
 from backend.app.hardware.intervalometer import CameraIntervalometer
 from backend.app.hardware.network_devices import (
     get_alpaca_mount_status,
+    is_network_hardware_enabled,
     probe_alpaca_server,
     probe_indi_server,
     slew_alpaca_mount,
@@ -1134,31 +1135,42 @@ async def get_pairing_status(code: Optional[str] = Query(None)):
     return pairing_manager.get_status(code=code)
 
 
+def _require_network_hardware_enabled() -> None:
+    """Blocks local network hardware endpoints when disabled (e.g. cloud deployments)."""
+    if not is_network_hardware_enabled():
+        raise HTTPException(
+            status_code=403,
+            detail="Local network hardware control is disabled in this deployment.",
+        )
+
+
 @app.post("/api/hardware/probe-network")
 async def probe_network_hardware(payload: Dict[str, Any]):
     """Probes a real ASCOM Alpaca (:11111) or INDI (:7624) server on the network."""
+    _require_network_hardware_enabled()
     host = str(payload.get("host", "127.0.0.1")).strip()
     protocol = str(payload.get("protocol", "alpaca")).strip().lower()
     default_port = 11111 if protocol == "alpaca" else 7624
-    port = int(payload.get("port", default_port))
     use_tls = bool(payload.get("useTls", False))
 
     try:
+        port = int(payload.get("port", default_port))
         if protocol == "indi":
             return probe_indi_server(host, port=port)
         return probe_alpaca_server(host, port=port, use_tls=use_tls)
-    except ValueError as err:
+    except (ValueError, TypeError) as err:
         raise HTTPException(status_code=400, detail=str(err))
 
 
 @app.post("/api/hardware/mount/connect")
 async def connect_network_mount(payload: Dict[str, Any]):
     """Connects AstroLink session to a real ASCOM Alpaca telescope mount."""
+    _require_network_hardware_enabled()
     host = str(payload.get("host", "")).strip()
-    port = int(payload.get("port", 11111))
-    device_num = int(payload.get("deviceNumber", 0))
     use_tls = bool(payload.get("useTls", False))
     try:
+        port = int(payload.get("port", 11111))
+        device_num = int(payload.get("deviceNumber", 0))
         mount_status = get_alpaca_mount_status(host, port=port, device_num=device_num, use_tls=use_tls)
         if not mount_status.get("connected"):
             raise HTTPException(status_code=502, detail="Alpaca telescope did not return live coordinates.")
@@ -1169,21 +1181,29 @@ async def connect_network_mount(payload: Dict[str, Any]):
             "preview": session.last_preview_webp_b64,
         })
         return mount_status
-    except ValueError as err:
+    except (ValueError, TypeError) as err:
         raise HTTPException(status_code=400, detail=str(err))
 
 
 @app.get("/api/hardware/mount/status")
 async def get_connected_mount_status():
     """Fetches live RA/Dec/Alt/Az telemetry from the currently connected Alpaca mount."""
+    _require_network_hardware_enabled()
     if not session.active_mount:
         return {"connected": False}
     cfg = session.active_mount
-    mount_status = get_alpaca_mount_status(
-        cfg["host"],
-        port=int(cfg.get("port", 11111)),
-        device_num=int(cfg.get("deviceNumber", 0)),
-    )
+    try:
+        port = int(cfg.get("port", 11111))
+        device_num = int(cfg.get("deviceNumber", 0))
+        use_tls = bool(cfg.get("useTls", False))
+        mount_status = get_alpaca_mount_status(
+            str(cfg.get("host", "")),
+            port=port,
+            device_num=device_num,
+            use_tls=use_tls,
+        )
+    except (ValueError, TypeError) as err:
+        raise HTTPException(status_code=400, detail=str(err))
     session.active_mount = mount_status
     return mount_status
 
@@ -1191,21 +1211,26 @@ async def get_connected_mount_status():
 @app.post("/api/hardware/mount/slew")
 async def slew_connected_mount(payload: Dict[str, Any]):
     """Commands connected ASCOM Alpaca mount to slew to target RA/Dec coordinates."""
+    _require_network_hardware_enabled()
     if not session.active_mount:
         raise HTTPException(status_code=400, detail="No telescope mount connected yet.")
-    ra_hours = float(payload.get("raHours"))
-    dec_deg = float(payload.get("decDeg"))
     cfg = session.active_mount
     try:
+        ra_hours = float(payload.get("raHours"))
+        dec_deg = float(payload.get("decDeg"))
+        port = int(cfg.get("port", 11111))
+        device_num = int(cfg.get("deviceNumber", 0))
+        use_tls = bool(cfg.get("useTls", False))
         res = slew_alpaca_mount(
-            cfg["host"],
-            port=int(cfg.get("port", 11111)),
+            str(cfg.get("host", "")),
+            port=port,
             ra_hours=ra_hours,
             dec_deg=dec_deg,
-            device_num=int(cfg.get("deviceNumber", 0)),
+            device_num=device_num,
+            use_tls=use_tls,
         )
         return res
-    except (ValueError, RuntimeError) as err:
+    except (ValueError, TypeError, RuntimeError) as err:
         raise HTTPException(status_code=400, detail=str(err))
 
 
