@@ -47,6 +47,8 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedId, setSubmittedId] = useState(null);
   const [inlineNotice, setInlineNotice] = useState(null);
+  const [submitError, setSubmitError] = useState(null);
+  const [trackError, setTrackError] = useState(null);
   const fileInputRef = useRef(null);
 
   const [trackedReports, setTrackedReports] = useState([]);
@@ -157,22 +159,26 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
     const ids = getStoredFeedbackIds();
     if (!ids.length) {
       setTrackedReports([]);
+      setTrackError(null);
       return;
     }
 
     setIsLoadingReports(true);
+    setTrackError(null);
     try {
       const res = await fetch(`${backendUrl || ''}/api/feedback/track`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids }),
       });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        const data = await res.json();
-        setTrackedReports(data.reports || []);
+        setTrackedReports(data?.reports || []);
+      } else {
+        setTrackError(data?.detail || data?.reason || `Failed to load tracked tickets (HTTP ${res.status})`);
       }
-    } catch {
-      // Offline fallback
+    } catch (err) {
+      setTrackError(err?.message || 'Station offline — unable to refresh tracked tickets.');
     } finally {
       setIsLoadingReports(false);
     }
@@ -200,11 +206,12 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
     };
   }, [isOpen, activeTab, backendUrl]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitReport = async () => {
     if (!message.trim()) return;
 
     setIsSubmitting(true);
+    setSubmitError(null);
+    setInlineNotice(null);
     soundEngine.playClick();
 
     try {
@@ -220,10 +227,10 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
         }),
       });
 
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        const data = await res.json();
-        saveFeedbackId(data.feedback_id);
-        setSubmittedId(data.feedback_id);
+        saveFeedbackId(data?.feedback_id);
+        setSubmittedId(data?.feedback_id);
         soundEngine.playFrameCaptured();
         setTimeout(() => {
           setSubmittedId(null);
@@ -234,12 +241,21 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
           setActiveTab('track');
           fetchTrackedReports();
         }, 1400);
+      } else {
+        setSubmitError(data?.detail || data?.reason || `Feedback submission failed (HTTP ${res.status}).`);
+        soundEngine.playWarning();
       }
-    } catch {
-      setInlineNotice('Failed to transmit feedback report.');
+    } catch (err) {
+      setSubmitError(err?.message || 'Failed to transmit feedback report. Check station connection.');
+      soundEngine.playWarning();
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await submitReport();
   };
 
   const getStatusBadge = (report) => {
@@ -408,6 +424,31 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
 
                 {inlineNotice && <p className="text-xs text-[#E5A93C] font-instrument">{inlineNotice}</p>}
 
+                {submitError && (
+                  <div
+                    id="feedback-submit-error"
+                    role="alert"
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-instrument ${
+                      isCrimson
+                        ? 'bg-red-950/30 border-red-700/60 text-red-300'
+                        : 'bg-[#D93829]/10 border-[#D93829]/40 text-[#fca5a5]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{submitError}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={submitReport}
+                      className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -487,6 +528,30 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                     <span>Refresh</span>
                   </button>
                 </div>
+
+                {trackError && (
+                  <div
+                    role="alert"
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-instrument ${
+                      isCrimson
+                        ? 'bg-red-950/30 border-red-700/60 text-red-300'
+                        : 'bg-[#D93829]/10 border-[#D93829]/40 text-[#fca5a5]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{trackError}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isLoadingReports}
+                      onClick={fetchTrackedReports}
+                      className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
 
                 {trackedReports.length > 0 ? (
                   trackedReports.map((report) => (

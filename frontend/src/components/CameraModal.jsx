@@ -25,6 +25,8 @@ export default function CameraModal({
   isCrimson,
   backendUrl,
   isStandalone,
+  connectionState,
+  onUseBrowserEngine,
   calibration,
   pairingStatus,
   mountStatus,
@@ -39,11 +41,19 @@ export default function CameraModal({
 }) {
   const [detectedCameras, setDetectedCameras] = useState([]);
   const [isScanning, setIsScanning] = useState(false);
+  const [scanError, setScanError] = useState(null);
   const [activeTab, setActiveTab] = useState('phone'); // 'phone' | 'usb' | 'folder' | 'mount' | 'cloud'
 
   // QR Pairing state
   const [pairCode, setPairCode] = useState(pairingStatus?.activeCode || null);
+  const [pairError, setPairError] = useState(null);
+  const [generatingPair, setGeneratingPair] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+
+  // Calibration action state
+  const [calError, setCalError] = useState(null);
+  const [calBusy, setCalBusy] = useState(false);
+  const [lastCalAction, setLastCalAction] = useState(null);
 
   // Alpaca / INDI Network Mount state
   const [netProtocol, setNetProtocol] = useState('alpaca');
@@ -51,27 +61,38 @@ export default function CameraModal({
   const [netPort, setNetPort] = useState('11111');
   const [probeResult, setProbeResult] = useState(null);
   const [probingNet, setProbingNet] = useState(false);
+  const [mountError, setMountError] = useState(null);
+  const [connectingMountDev, setConnectingMountDev] = useState(null);
+  const [lastMountDev, setLastMountDev] = useState(null);
 
   // Custom Cloud Server URL state
   const [cloudInput, setCloudInput] = useState(() => localStorage.getItem('astrolink_backend_url') || backendUrl || '');
   const [cloudTestResult, setCloudTestResult] = useState(null);
   const [testingCloud, setTestingCloud] = useState(false);
 
+  const effectiveState = connectionState || (isStandalone ? 'standalone' : 'offline');
+  const isOnline = effectiveState === 'online';
+  const isReconnecting = effectiveState === 'reconnecting';
+
   const scanCameras = useCallback(async () => {
     if (isStandalone) {
       setDetectedCameras([]);
+      setScanError(null);
       return;
     }
     setIsScanning(true);
+    setScanError(null);
     soundEngine.playClick();
     try {
       const res = await fetch(`${backendUrl || ''}/api/camera/detect`);
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        const data = await res.json();
-        setDetectedCameras(data.cameras || []);
+        setDetectedCameras(data?.cameras || []);
+      } else {
+        setScanError(data?.detail || data?.reason || `Camera scan failed (HTTP ${res.status})`);
       }
-    } catch {
-      // Offline / unreachable backend
+    } catch (err) {
+      setScanError(err?.message || 'Station unreachable while scanning USB cameras.');
     } finally {
       setIsScanning(false);
     }
@@ -81,11 +102,21 @@ export default function CameraModal({
     if (!isOpen || isStandalone) return undefined;
     let cancelled = false;
     fetch(`${backendUrl || ''}/api/camera/detect`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data) setDetectedCameras(data.cameras || []);
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (res.ok) {
+          setDetectedCameras(data?.cameras || []);
+          setScanError(null);
+        } else {
+          setScanError(data?.detail || data?.reason || `Camera scan failed (HTTP ${res.status})`);
+        }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) {
+          setScanError(err?.message || 'Station offline — unable to scan USB cameras.');
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -108,6 +139,7 @@ export default function CameraModal({
 
   const handleGeneratePairCode = async () => {
     soundEngine.playClick();
+    setPairError(null);
     if (isStandalone) {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       let code = '';
@@ -115,18 +147,23 @@ export default function CameraModal({
       setPairCode(code);
       return;
     }
+    setGeneratingPair(true);
     try {
       const res = await fetch(`${backendUrl || ''}/api/pair/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.code) {
         setPairCode(data.code);
+      } else {
+        setPairError(data?.detail || data?.reason || `Failed to generate pair code (HTTP ${res.status})`);
       }
-    } catch {
-      // fallback silent
+    } catch (err) {
+      setPairError(err?.message || 'Station unreachable while generating QR pair code.');
+    } finally {
+      setGeneratingPair(false);
     }
   };
 
@@ -165,6 +202,9 @@ export default function CameraModal({
 
   const handleConnectMount = async (deviceNumber) => {
     soundEngine.playClick();
+    setMountError(null);
+    setLastMountDev(deviceNumber);
+    setConnectingMountDev(deviceNumber);
     try {
       const res = await fetch(`${backendUrl || ''}/api/hardware/mount/connect`, {
         method: 'POST',
@@ -175,13 +215,61 @@ export default function CameraModal({
           deviceNumber,
         }),
       });
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        const data = await res.json();
         if (onMountConnected) onMountConnected(data);
         setProbeResult((p) => ({ ...(p || {}), mountConnected: true }));
+      } else {
+        setMountError(data?.detail || data?.reason || `Mount connection failed (HTTP ${res.status})`);
       }
-    } catch {
-      // Ignore connect failure
+    } catch (err) {
+      setMountError(err?.message || 'Station unreachable while connecting telescope mount.');
+    } finally {
+      setConnectingMountDev(null);
+    }
+  };
+
+  const handleCalibrationUpload = async (frameType, fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length || !onUploadCalibration) return;
+    setCalError(null);
+    setCalBusy(true);
+    setLastCalAction({ kind: 'upload', frameType, files });
+    try {
+      const res = await onUploadCalibration(frameType, files);
+      if (res && res.ok === false) {
+        setCalError(res.error || `Failed to upload ${frameType} calibration frame(s).`);
+      }
+    } catch (err) {
+      setCalError(err?.message || `Failed to upload ${frameType} calibration frame(s).`);
+    } finally {
+      setCalBusy(false);
+    }
+  };
+
+  const handleCalibrationClear = async (frameType = 'all') => {
+    if (!onClearCalibration) return;
+    setCalError(null);
+    setCalBusy(true);
+    setLastCalAction({ kind: 'clear', frameType });
+    try {
+      const res = await onClearCalibration(frameType);
+      if (res && res.ok === false) {
+        setCalError(res.error || 'Failed to clear calibration frames.');
+      }
+    } catch (err) {
+      setCalError(err?.message || 'Failed to clear calibration frames.');
+    } finally {
+      setCalBusy(false);
+    }
+  };
+
+  const handleRetryCalibration = () => {
+    if (!lastCalAction) return;
+    if (lastCalAction.kind === 'upload') {
+      handleCalibrationUpload(lastCalAction.frameType, lastCalAction.files);
+    } else if (lastCalAction.kind === 'clear') {
+      handleCalibrationClear(lastCalAction.frameType);
     }
   };
 
@@ -190,6 +278,7 @@ export default function CameraModal({
     const cleaned = cloudInput.trim().replace(/\/+$/, '');
     if (!cleaned) {
       onSaveBackendUrl('');
+      if (onUseBrowserEngine) onUseBrowserEngine();
       setCloudTestResult({ ok: true, msg: 'Switched to On-Device Browser Engine (zero server needed).' });
       return;
     }
@@ -233,8 +322,19 @@ export default function CameraModal({
             <Camera className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
             <div>
               <h2 className="text-sm font-semibold tracking-tight">Devices, Calibration & Cloud Hub</h2>
-              <p className="font-instrument text-[10px] opacity-55">
-                {isStandalone ? 'On-Device Browser Engine' : `Station Connected · ${backendUrl || window.location.host}`}
+              <p
+                id="camera-modal-status-header"
+                className={`font-instrument text-[10px] ${
+                  isOnline || isStandalone ? 'opacity-55' : isCrimson ? 'text-red-400' : 'text-[#E5A93C]'
+                }`}
+              >
+                {isStandalone
+                  ? 'On-Device Browser Engine'
+                  : isOnline
+                    ? `Station Connected · ${backendUrl || window.location.host}`
+                    : isReconnecting
+                      ? `Reconnecting to Station · ${backendUrl || window.location.host}`
+                      : `Station Offline · ${backendUrl || window.location.host}`}
               </p>
             </div>
           </div>
@@ -317,11 +417,13 @@ export default function CameraModal({
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
+                    id="conn-new-pair-code"
                     type="button"
+                    disabled={generatingPair}
                     onClick={handleGeneratePairCode}
-                    className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.09] text-[11px] flex items-center gap-1 disabled:opacity-50"
                   >
-                    <QrCode className="w-3.5 h-3.5" /> New Code
+                    <QrCode className="w-3.5 h-3.5" /> {generatingPair ? 'Generating...' : 'New Code'}
                   </button>
                   <button
                     type="button"
@@ -346,6 +448,28 @@ export default function CameraModal({
                     <Camera className="w-3.5 h-3.5" /> Open Phone Camera Here
                   </button>
                 </div>
+                {pairError && (
+                  <div
+                    role="alert"
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-instrument ${
+                      isCrimson
+                        ? 'bg-red-950/30 border-red-700/60 text-red-300'
+                        : 'bg-[#D93829]/10 border-[#D93829]/40 text-[#fca5a5]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{pairError}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleGeneratePairCode}
+                      className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -371,6 +495,7 @@ export default function CameraModal({
             <div className="flex items-center justify-between">
               <span className="label-micro opacity-60">HOST USB CAMERAS & SD MOUNTS</span>
               <button
+                id="conn-rescan-usb-btn"
                 type="button"
                 onClick={scanCameras}
                 disabled={isScanning || isStandalone}
@@ -380,6 +505,30 @@ export default function CameraModal({
                 <span>Re-scan USB</span>
               </button>
             </div>
+
+            {scanError && (
+              <div
+                role="alert"
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-instrument ${
+                  isCrimson
+                    ? 'bg-red-950/30 border-red-700/60 text-red-300'
+                    : 'bg-[#D93829]/10 border-[#D93829]/40 text-[#fca5a5]'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{scanError}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={scanCameras}
+                  disabled={isScanning}
+                  className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {detectedCameras.length > 0 ? (
               <div className="space-y-2">
@@ -466,14 +615,42 @@ export default function CameraModal({
                 <span className="label-micro opacity-65">CALIBRATION FRAMES (SUBTRACTED PRE-STACK)</span>
                 {(calDark > 0 || calFlat > 0 || calBias > 0) && (
                   <button
+                    id="conn-clear-cal-btn"
                     type="button"
-                    onClick={() => onClearCalibration('all')}
-                    className="text-[10px] font-instrument text-[#fca5a5] hover:underline flex items-center gap-1"
+                    disabled={calBusy}
+                    onClick={() => handleCalibrationClear('all')}
+                    className="text-[10px] font-instrument text-[#fca5a5] hover:underline flex items-center gap-1 disabled:opacity-40"
                   >
                     <Trash2 className="w-3 h-3" /> Clear All
                   </button>
                 )}
               </div>
+
+              {calError && (
+                <div
+                  role="alert"
+                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-instrument ${
+                    isCrimson
+                      ? 'bg-red-950/30 border-red-700/60 text-red-300'
+                      : 'bg-[#D93829]/10 border-[#D93829]/40 text-[#fca5a5]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{calError}</span>
+                  </span>
+                  {lastCalAction && (
+                    <button
+                      type="button"
+                      disabled={calBusy}
+                      onClick={handleRetryCalibration}
+                      className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2">
                 {[
@@ -493,10 +670,11 @@ export default function CameraModal({
                     <input
                       type="file"
                       multiple
+                      disabled={calBusy}
                       accept=".fits,.fit,.cr2,.cr3,.nef,.arw,.dng,.tif,.tiff,.jpg,.jpeg,.png"
                       className="hidden"
                       onChange={(e) => {
-                        if (e.target.files?.length) onUploadCalibration(cal.id, e.target.files);
+                        if (e.target.files?.length) handleCalibrationUpload(cal.id, e.target.files);
                         e.target.value = '';
                       }}
                     />
@@ -569,10 +747,11 @@ export default function CameraModal({
                           {String(dev.type).toLowerCase().includes('telescope') && netProtocol === 'alpaca' && (
                             <button
                               type="button"
+                              disabled={connectingMountDev === dev.deviceNumber}
                               onClick={() => handleConnectMount(dev.deviceNumber)}
-                              className="px-3 py-1 rounded-lg bg-[#E5A93C] text-black font-semibold text-[10px]"
+                              className="px-3 py-1 rounded-lg bg-[#E5A93C] text-black font-semibold text-[10px] disabled:opacity-50"
                             >
-                              Connect GoTo
+                              {connectingMountDev === dev.deviceNumber ? 'Connecting...' : 'Connect GoTo'}
                             </button>
                           )}
                         </div>
@@ -581,7 +760,43 @@ export default function CameraModal({
                       <div className="text-[11px] opacity-75">Server reachable, zero devices configured yet.</div>
                     )
                   ) : (
-                    <div className="text-[11px] text-[#fca5a5] font-instrument">{probeResult.error}</div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#fca5a5] font-instrument">
+                      <span>{probeResult.error}</span>
+                      <button
+                        type="button"
+                        onClick={handleProbeNetwork}
+                        disabled={probingNet}
+                        className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {mountError && (
+                <div
+                  role="alert"
+                  className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-[11px] font-instrument ${
+                    isCrimson
+                      ? 'bg-red-950/30 border-red-700/60 text-red-300'
+                      : 'bg-[#D93829]/10 border-[#D93829]/40 text-[#fca5a5]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{mountError}</span>
+                  </span>
+                  {lastMountDev !== null && (
+                    <button
+                      type="button"
+                      disabled={connectingMountDev !== null}
+                      onClick={() => handleConnectMount(lastMountDev)}
+                      className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+                    >
+                      Retry
+                    </button>
                   )}
                 </div>
               )}
@@ -657,8 +872,19 @@ export default function CameraModal({
         )}
 
         <div className="pt-4 mt-2 border-t border-white/[0.08] flex items-center justify-between flex-shrink-0">
-          <span className="font-instrument text-[10px] opacity-50">
-            {isStandalone ? 'HTTPS On-Device Mode' : 'Station API Connected'}
+          <span
+            id="camera-modal-status-footer"
+            className={`font-instrument text-[10px] ${
+              isOnline || isStandalone ? 'opacity-50' : isCrimson ? 'text-red-400' : 'text-[#E5A93C]'
+            }`}
+          >
+            {isStandalone
+              ? 'On-Device Browser Engine'
+              : isOnline
+                ? 'Station API Connected'
+                : isReconnecting
+                  ? 'Station Reconnecting...'
+                  : 'Station Offline'}
           </span>
           <button
             type="button"

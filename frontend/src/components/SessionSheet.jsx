@@ -12,6 +12,10 @@ import {
   Target,
   Sparkles,
   Flame,
+  AlertTriangle,
+  Cpu,
+  Lock,
+  RefreshCw,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
@@ -19,6 +23,7 @@ export default function SessionSheet({
   isOpen,
   onClose,
   isCrimson,
+  connectionState = 'online',
   exposureSeconds,
   setExposureSeconds,
   frameCount,
@@ -34,6 +39,12 @@ export default function SessionSheet({
   onStopSequence,
 }) {
   if (!isOpen) return null;
+
+  const isOnline = connectionState === 'online';
+  const isStandalone = connectionState === 'standalone';
+  const isReconnecting = connectionState === 'reconnecting';
+  const canStart = isOnline || isStandalone;
+  const effectiveRunning = canStart && isRunning;
 
   const PRESETS = [5, 10, 15, 20, 30, 60, 120];
   const ISO_OPTIONS = ['Auto', '400', '800', '1600', '3200', '6400', '12800'];
@@ -93,17 +104,60 @@ export default function SessionSheet({
           </button>
         </div>
 
-        <div className="p-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between text-xs">
+        <div
+          id="session-engine-status"
+          className={`p-3 rounded-xl border flex items-center justify-between text-xs ${
+            isOnline
+              ? 'border-white/[0.08] bg-white/[0.02]'
+              : isStandalone
+                ? 'border-white/[0.08] bg-white/[0.02]'
+                : isCrimson
+                  ? 'border-red-800/50 bg-red-950/20'
+                  : 'border-[#E5A93C]/30 bg-[#E5A93C]/[0.06]'
+          }`}
+        >
           <div className="flex items-center gap-2.5">
-            <CheckCircle2 className={`w-4 h-4 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+            {isOnline ? (
+              <CheckCircle2 className={`w-4 h-4 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+            ) : isStandalone ? (
+              <Cpu className={`w-4 h-4 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+            ) : isReconnecting ? (
+              <RefreshCw className={`w-4 h-4 shrink-0 animate-spin ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+            ) : (
+              <AlertTriangle className={`w-4 h-4 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+            )}
             <div>
-              <span className="font-medium">Direct RAM Tethering Engine Armed</span>
+              <span className="font-medium">
+                {isOnline
+                  ? 'Direct RAM Tethering Engine Armed'
+                  : isStandalone
+                    ? 'On-Device Browser Engine Ready'
+                    : isReconnecting
+                      ? 'Reconnecting to Station Tethering Engine'
+                      : 'Station Offline — Hardware Capture Unavailable'}
+              </span>
               <span className="opacity-55 block font-instrument text-[10px]">
-                libgphoto2 PTP + Hot-Folder Fallback
+                {isOnline
+                  ? 'libgphoto2 PTP + Hot-Folder Fallback'
+                  : isStandalone
+                    ? 'Phone Camera Capture & Local Subframe Stacker'
+                    : 'Reconnect to station backend or switch to Browser Engine'}
               </span>
             </div>
           </div>
-          <span className="label-micro opacity-60">OFFLINE</span>
+          <span
+            className={`label-micro font-semibold ${
+              isOnline || isStandalone
+                ? isCrimson
+                  ? 'text-red-400'
+                  : 'text-[#38B2AC]'
+                : isCrimson
+                  ? 'text-red-400'
+                  : 'text-[#E5A93C]'
+            }`}
+          >
+            {isOnline ? 'ONLINE' : isStandalone ? 'BROWSER' : isReconnecting ? 'RETRYING' : 'OFFLINE'}
+          </span>
         </div>
 
         <div className="flex flex-col gap-2">
@@ -249,7 +303,7 @@ export default function SessionSheet({
         </div>
 
         <div className="pt-2">
-          {isRunning ? (
+          {effectiveRunning ? (
             <button
               type="button"
               onClick={() => {
@@ -264,20 +318,34 @@ export default function SessionSheet({
             </button>
           ) : (
             <button
+              id="session-deploy-sequence"
               type="button"
+              disabled={!canStart}
+              aria-disabled={!canStart}
               onClick={() => {
+                if (!canStart) return;
                 soundEngine.playClick();
                 onStartSequence();
                 onClose();
               }}
-              className={`w-full h-12 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase active:scale-98 ${
-                isCrimson
-                  ? 'bg-red-600 text-black hover:bg-red-500'
-                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+              className={`w-full h-12 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase ${
+                !canStart
+                  ? isCrimson
+                    ? 'cursor-not-allowed border border-red-900/40 bg-red-950/30 text-red-900'
+                    : 'cursor-not-allowed border border-white/10 bg-[#1E2025] text-zinc-500'
+                  : isCrimson
+                    ? 'bg-red-600 text-black hover:bg-red-500 active:scale-98'
+                    : 'bg-[#E5A93C] text-black hover:bg-[#efc064] active:scale-98'
               }`}
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Deploy Sequence ({frameCount} × {exposureSeconds}s)</span>
+              {canStart ? <Play className="w-3.5 h-3.5 fill-current" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>
+                {canStart
+                  ? isStandalone
+                    ? 'Open Browser Engine Capture'
+                    : `Deploy Sequence (${frameCount} × ${exposureSeconds}s)`
+                  : 'Station Offline — Capture Disabled'}
+              </span>
             </button>
           )}
         </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Wifi,
   WifiOff,
@@ -15,11 +15,17 @@ import {
   VolumeX,
   Compass,
   Cpu,
+  Ban,
+  RefreshCw,
+  X,
 } from 'lucide-react';
 
 export default function DynamicIsland({
   telemetry,
   isConnected,
+  connectionState,
+  onRetryLink,
+  onUseBrowserEngine,
   isCrimson,
   audioEnabled,
   onToggleAudio,
@@ -28,17 +34,33 @@ export default function DynamicIsland({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [dismissedMsg, setDismissedMsg] = useState(null);
+  const [recoveryDismissed, setRecoveryDismissed] = useState(false);
+
+  const effectiveState = connectionState || (isConnected ? 'online' : 'offline');
+  const isOnline = effectiveState === 'online';
+  const isStandalone = effectiveState === 'standalone';
+  const isReconnecting = effectiveState === 'reconnecting';
+  const isOffline = effectiveState === 'offline';
+  const isLinkReady = isOnline || isStandalone;
+
+  const prevStateRef = useRef(effectiveState);
+  useEffect(() => {
+    if (prevStateRef.current !== effectiveState && (effectiveState === 'offline' || effectiveState === 'reconnecting')) {
+      setRecoveryDismissed(false);
+    }
+    prevStateRef.current = effectiveState;
+  }, [effectiveState]);
 
   const stackCount = telemetry?.stackCount ?? 0;
   const totalExp = telemetry?.totalExp ?? 0;
   const fwhm = telemetry?.fwhm ?? 0;
   const snrGain = telemetry?.snrGain ?? 0;
   const qualityScore = telemetry?.qualityScore ?? 0;
-  const neuralProvider = telemetry?.neuralProvider ?? 'ONNXRuntime';
+  const neuralProvider = telemetry?.neuralProvider || (isStandalone ? 'On-Device Browser Engine' : null);
   const computeMs = telemetry?.computeMs ?? 0;
   const ramMb = telemetry?.ramMb ?? 0;
   const alertMessage = telemetry?.alertMessage ?? null;
-  const isRunning = telemetry?.intervalometerRunning ?? false;
+  const isRunning = isLinkReady && Boolean(telemetry?.intervalometerRunning);
 
   const formatDuration = (seconds) => {
     const s = Math.floor(seconds);
@@ -95,10 +117,21 @@ export default function DynamicIsland({
     return () => clearTimeout(timer);
   }, [alertMessage, onPlayWarning]);
 
+  const expandedHeaderLabel = isOnline
+    ? `ASTROLINK STATION · ${neuralProvider || 'ONNXRuntime'}`
+    : isStandalone
+      ? 'ON-DEVICE BROWSER ENGINE'
+      : isReconnecting
+        ? 'RECONNECTING TO STATION'
+        : 'STATION OFFLINE';
+
+  const showRecoveryBar = (isOffline || isReconnecting) && !recoveryDismissed;
+
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center pointer-events-auto">
+    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2.5 pointer-events-auto max-w-[96vw]">
       <div
         id="dynamic-island-capsule"
+        data-connection-state={effectiveState}
         onClick={() => setExpanded(!expanded)}
         className={`group relative flex items-center justify-between cursor-pointer select-none px-4 py-2 rounded-full border spring-transition shadow-2xl ${
           isCrimson
@@ -109,28 +142,37 @@ export default function DynamicIsland({
         {!expanded ? (
           <div className="w-full flex items-center justify-between gap-3 text-xs tracking-tight">
             <div className="flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                {isRunning && (
+              {isOffline ? (
+                <Ban
+                  aria-label="Station Offline"
+                  className={`w-3.5 h-3.5 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`}
+                />
+              ) : (
+                <span className="relative flex h-2 w-2">
+                  {(isRunning || isReconnecting) && (
+                    <span
+                      className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                        isCrimson ? 'bg-red-500' : 'bg-[#E5A93C]'
+                      }`}
+                    />
+                  )}
                   <span
-                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                      isCrimson ? 'bg-red-500' : 'bg-[#E5A93C]'
-                    }`}
-                  />
-                )}
-                <span
-                  className={`relative inline-flex rounded-full h-2 w-2 ${
-                    !isConnected
-                      ? 'bg-amber-500'
-                      : isRunning
+                    className={`relative inline-flex rounded-full h-2 w-2 ${
+                      isReconnecting
                         ? isCrimson
                           ? 'bg-red-500'
                           : 'bg-[#E5A93C]'
-                        : isCrimson
-                          ? 'bg-red-700'
-                          : 'bg-[#38B2AC]'
-                  }`}
-                />
-              </span>
+                        : isRunning
+                          ? isCrimson
+                            ? 'bg-red-500'
+                            : 'bg-[#E5A93C]'
+                          : isCrimson
+                            ? 'bg-red-700'
+                            : 'bg-[#38B2AC]'
+                    }`}
+                  />
+                </span>
+              )}
               <div className="flex items-baseline gap-1 font-instrument">
                 <span className="text-sm font-semibold">{stackCount}</span>
                 <span className="opacity-50 text-[10px]">SUBS</span>
@@ -163,12 +205,43 @@ export default function DynamicIsland({
               </span>
             </div>
 
-            <div className="hidden sm:flex items-center gap-1 font-instrument text-[10px] opacity-60">
-              <Cpu className="w-3 h-3" />
-              <span>{computeMs > 0 ? `${Math.round(computeMs)}ms` : neuralProvider.split('-')[0]}</span>
-            </div>
+            {isOffline ? (
+              <div
+                id="dynamic-island-status"
+                className={`flex items-center gap-1.5 border-l pl-3 font-instrument text-[11px] whitespace-nowrap ${
+                  isCrimson ? 'border-red-900/50 text-red-400' : 'border-white/10 text-[#E5A93C]/90'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Station Offline</span>
+              </div>
+            ) : isReconnecting ? (
+              <div
+                id="dynamic-island-status"
+                className={`flex items-center gap-1.5 border-l pl-3 font-instrument text-[11px] whitespace-nowrap ${
+                  isCrimson ? 'border-red-900/50 text-red-400' : 'border-white/10 text-[#E5A93C]/90'
+                }`}
+              >
+                <RefreshCw className="w-3 h-3 shrink-0 animate-spin" />
+                <span>Reconnecting</span>
+              </div>
+            ) : (
+              <div
+                id="dynamic-island-status"
+                className="hidden sm:flex items-center gap-1.5 border-l border-white/10 pl-3 font-instrument text-[10px] opacity-75 whitespace-nowrap"
+              >
+                <Cpu className="w-3 h-3" />
+                <span>
+                  {computeMs > 0
+                    ? `${Math.round(computeMs)}ms`
+                    : isStandalone
+                      ? 'Browser Engine'
+                      : (neuralProvider || 'ONNXRuntime').split('-')[0]}
+                </span>
+              </div>
+            )}
 
-            <ChevronDown className="w-3.5 h-3.5 opacity-40 group-hover:opacity-100 transition-opacity" />
+            <ChevronDown className="w-3.5 h-3.5 opacity-40 group-hover:opacity-100 transition-opacity shrink-0" />
           </div>
         ) : (
           <div className="w-full flex flex-col gap-4 text-xs">
@@ -176,12 +249,16 @@ export default function DynamicIsland({
               <div className="flex items-center gap-2">
                 <span
                   className={`inline-flex rounded-full h-2 w-2 ${
-                    isConnected ? (isCrimson ? 'bg-red-500' : 'bg-[#38B2AC]') : 'bg-amber-400'
+                    isLinkReady
+                      ? isCrimson
+                        ? 'bg-red-500'
+                        : 'bg-[#38B2AC]'
+                      : isCrimson
+                        ? 'bg-red-400'
+                        : 'bg-[#E5A93C]'
                   }`}
                 />
-                <span className="label-micro font-semibold">
-                  {isConnected ? `ASTROLINK STATION · ${neuralProvider}` : 'RECONNECTING TO STATION'}
-                </span>
+                <span className="label-micro font-semibold">{expandedHeaderLabel}</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <button
@@ -195,7 +272,13 @@ export default function DynamicIsland({
                 >
                   {audioEnabled ? <Volume2 className="w-3.5 h-3.5 opacity-80" /> : <VolumeX className="w-3.5 h-3.5 opacity-40" />}
                 </button>
-                {isConnected ? <Wifi className="w-3.5 h-3.5 opacity-70" /> : <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
+                {isStandalone ? (
+                  <Cpu className="w-3.5 h-3.5 opacity-75" />
+                ) : isOnline ? (
+                  <Wifi className="w-3.5 h-3.5 opacity-70" />
+                ) : (
+                  <WifiOff className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+                )}
               </div>
             </div>
 
@@ -239,7 +322,7 @@ export default function DynamicIsland({
                   <Cpu className="w-3 h-3" /> Compute & RAM
                 </div>
                 <div className="text-sm font-instrument font-semibold">
-                  {computeMs > 0 ? `${computeMs} ms` : 'Ready'}
+                  {computeMs > 0 ? `${computeMs} ms` : isLinkReady ? 'Ready' : 'Offline'}
                 </div>
                 <div className="text-[10px] opacity-60 font-instrument">Stacker {ramMb} MB (&lt;200 MB)</div>
               </div>
@@ -251,7 +334,9 @@ export default function DynamicIsland({
                 <div className="text-xs font-instrument font-semibold">
                   {gpsCoords
                     ? `${gpsCoords.lat.toFixed(4)}°, ${gpsCoords.lon.toFixed(4)}°`
-                    : 'Offline Local Station (astrolink.local:8080)'}
+                    : isStandalone
+                      ? 'On-Device Browser Engine'
+                      : 'Offline Local Station (astrolink.local:8080)'}
                 </div>
               </div>
             </div>
@@ -261,9 +346,79 @@ export default function DynamicIsland({
         )}
       </div>
 
+      {/* Inline Recovery Bar (non-blocking, matches approved Stitch mockup) */}
+      {showRecoveryBar && (
+        <div
+          id="station-recovery-bar"
+          role="status"
+          className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-5 rounded-full border px-3.5 py-1.5 text-xs shadow-xl backdrop-blur-md ${
+            isCrimson
+              ? 'bg-[#0b0101]/95 border-red-800/50 text-red-300'
+              : 'bg-[#16181D]/95 border-[#E5A93C]/25 text-zinc-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {isReconnecting ? (
+              <RefreshCw
+                className={`w-3.5 h-3.5 shrink-0 animate-spin ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`}
+              />
+            ) : (
+              <AlertTriangle
+                className={`w-3.5 h-3.5 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`}
+              />
+            )}
+            <span className="whitespace-nowrap text-[11.5px] opacity-90">
+              {isReconnecting
+                ? 'Reconnecting to station link...'
+                : 'Station link offline. Hardware capture paused.'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              id="recovery-retry-link-btn"
+              type="button"
+              onClick={onRetryLink}
+              disabled={isReconnecting}
+              className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                isCrimson
+                  ? 'border-red-700/60 bg-transparent text-red-300 hover:bg-red-950/60'
+                  : 'border-white/15 bg-transparent text-zinc-200 hover:border-white/30 hover:bg-white/5'
+              }`}
+            >
+              {isReconnecting ? 'Retrying...' : 'Retry Link'}
+            </button>
+
+            <button
+              id="recovery-browser-engine-btn"
+              type="button"
+              onClick={onUseBrowserEngine}
+              className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                isCrimson
+                  ? 'bg-red-600 text-black hover:bg-red-500'
+                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+              }`}
+            >
+              Use Browser Engine
+            </button>
+
+            <button
+              type="button"
+              aria-label="Dismiss recovery bar"
+              onClick={() => setRecoveryDismissed(true)}
+              className={`ml-0.5 rounded-full p-1 transition ${
+                isCrimson ? 'text-red-500/70 hover:bg-red-950/60 hover:text-red-300' : 'text-zinc-500 hover:bg-white/5 hover:text-zinc-300'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {activeAlert && (
         <div
-          className={`mt-2 flex items-center gap-3 px-4 py-2 rounded-xl border text-xs shadow-xl backdrop-blur-xl ${
+          className={`flex items-center gap-3 px-4 py-2 rounded-xl border text-xs shadow-xl backdrop-blur-xl ${
             isCrimson ? 'bg-black/95 border-red-800/60' : 'instrument-panel'
           }`}
         >

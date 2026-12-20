@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ShieldCheck, KeyRound, X, CheckCircle2, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { ShieldCheck, KeyRound, X, CheckCircle2, Sparkles, AlertTriangle } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
 
 // Repository example offline Ed25519 lifetime key from example_license.key
@@ -10,20 +10,53 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
   const [licenseStatus, setLicenseStatus] = useState(null);
   const [keyInput, setKeyInput] = useState('');
   const [errorMsg, setErrorMsg] = useState(null);
+  const [errorAction, setErrorAction] = useState(null); // 'fetch' | 'activate' | 'deactivate' | null
   const [busy, setBusy] = useState(false);
+
+  const loadLicense = useCallback(async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setErrorAction(null);
+    try {
+      const res = await fetch(`${backendUrl || ''}/api/license`);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        setLicenseStatus(data);
+        if (onLicenseUpdated) onLicenseUpdated(data);
+      } else {
+        setErrorMsg(data?.detail || data?.reason || `Unable to load license status (HTTP ${res.status}).`);
+        setErrorAction('fetch');
+      }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Station offline — unable to verify license status.');
+      setErrorAction('fetch');
+    } finally {
+      setBusy(false);
+    }
+  }, [backendUrl, onLicenseUpdated]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
     let cancelled = false;
     fetch(`${backendUrl || ''}/api/license`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data) {
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (res.ok && data) {
           setLicenseStatus(data);
           setErrorMsg(null);
+          setErrorAction(null);
+        } else {
+          setErrorMsg(data?.detail || data?.reason || `Unable to load license status (HTTP ${res.status}).`);
+          setErrorAction('fetch');
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) {
+          setErrorMsg(err?.message || 'Station offline — unable to verify license status.');
+          setErrorAction('fetch');
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -36,6 +69,7 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
     if (!clean) return;
     setBusy(true);
     setErrorMsg(null);
+    setErrorAction(null);
     soundEngine.playClick();
 
     try {
@@ -44,17 +78,19 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key: clean }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setErrorMsg(data.detail || 'Invalid Ed25519 signature.');
+        setErrorMsg(data?.detail || data?.reason || `Invalid Ed25519 signature (HTTP ${res.status}).`);
+        setErrorAction('activate');
       } else {
-        setLicenseStatus(data.license);
+        setLicenseStatus(data?.license);
         setKeyInput('');
         soundEngine.playFrameCaptured();
-        if (onLicenseUpdated) onLicenseUpdated(data.license);
+        if (onLicenseUpdated) onLicenseUpdated(data?.license);
       }
     } catch (err) {
-      setErrorMsg(err.message || 'Activation request failed.');
+      setErrorMsg(err?.message || 'Activation request failed. Check station connection.');
+      setErrorAction('activate');
     } finally {
       setBusy(false);
     }
@@ -62,17 +98,31 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
 
   const handleDeactivate = async () => {
     setBusy(true);
+    setErrorMsg(null);
+    setErrorAction(null);
     soundEngine.playClick();
     try {
       const res = await fetch(`${backendUrl || ''}/api/license/deactivate`, { method: 'POST' });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (res.ok) {
-        setLicenseStatus(data.license);
-        if (onLicenseUpdated) onLicenseUpdated(data.license);
+        setLicenseStatus(data?.license);
+        if (onLicenseUpdated) onLicenseUpdated(data?.license);
+      } else {
+        setErrorMsg(data?.detail || data?.reason || `Deactivation failed (HTTP ${res.status}).`);
+        setErrorAction('deactivate');
       }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Deactivation request failed. Check station connection.');
+      setErrorAction('deactivate');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRetryError = () => {
+    if (errorAction === 'fetch') loadLicense();
+    else if (errorAction === 'deactivate') handleDeactivate();
+    else if (errorAction === 'activate') activateKey(keyInput);
   };
 
   const isUnlimited = licenseStatus?.isUnlimited;
@@ -123,6 +173,33 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
           <div className="text-xs font-medium">{licenseStatus?.licensee || 'Unregistered Field User'}</div>
         </div>
 
+        {errorMsg && (
+          <div
+            id="license-error-alert"
+            role="alert"
+            className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs font-instrument ${
+              isCrimson
+                ? 'bg-red-950/30 border-red-700/60 text-red-300'
+                : 'bg-[#D93829]/10 border-[#D93829]/40 text-[#fca5a5]'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{errorMsg}</span>
+            </span>
+            {errorAction && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleRetryError}
+                className="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 text-[10px] shrink-0"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+
         {isUnlimited ? (
           <div className="space-y-3">
             <div className="p-3 rounded-xl bg-[#38B2AC]/10 border border-[#38B2AC]/30 flex items-center gap-2 text-xs">
@@ -130,12 +207,13 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
               <span>Unlimited session stacking unlocked offline.</span>
             </div>
             <button
+              id="license-deactivate-btn"
               type="button"
               onClick={handleDeactivate}
               disabled={busy}
-              className="w-full h-10 rounded-xl border border-white/15 hover:bg-white/5 text-xs font-medium"
+              className="w-full h-10 rounded-xl border border-white/15 hover:bg-white/5 text-xs font-medium disabled:opacity-40"
             >
-              Revert to Community Trial
+              {busy ? 'Reverting...' : 'Revert to Community Trial'}
             </button>
           </div>
         ) : (
@@ -148,7 +226,6 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
               placeholder="Paste base64 Ed25519 AstroLink license key..."
               className="w-full p-3 rounded-xl bg-black/80 border border-white/15 font-instrument text-[11px] outline-none focus:border-[#E5A93C]/60 resize-none"
             />
-            {errorMsg && <p className="text-xs text-[#D93829] font-instrument">{errorMsg}</p>}
 
             <div className="flex gap-2">
               <button

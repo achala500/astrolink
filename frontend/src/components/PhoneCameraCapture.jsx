@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Camera,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Sliders,
   Square,
+  X,
   ZoomIn,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
@@ -36,6 +38,7 @@ export default function PhoneCameraCapture({
   const [shotCount, setShotCount] = useState(0);
   const [countdown, setCountdown] = useState(0);
   const [lastStatus, setLastStatus] = useState(null);
+  const failedImportFilesRef = useRef([]);
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -146,11 +149,30 @@ export default function PhoneCameraCapture({
     const file = new File([blob], filename, { type: 'image/jpeg' });
 
     const expSec = settings.exposureTime ? Math.max(0.1, Number(settings.exposureTime) / 1e6) : 1.0;
-    await onCaptureFile(file, frameType, expSec, pairCode);
-    setShotCount((c) => c + 1);
-    setLastStatus(`Captured ${filename} -> Live Stack`);
-    soundEngine.playFrameCaptured();
-    return true;
+    try {
+      const result = await onCaptureFile(file, frameType, expSec, pairCode);
+      const ok = typeof result === 'object' ? Boolean(result?.ok) : Boolean(result);
+      if (!ok) {
+        const reason =
+          (typeof result === 'object' && (result?.reason || result?.error)) ||
+          `Upload rejected for ${filename}`;
+        setLastStatus({ type: 'error', text: reason, retryable: false });
+        soundEngine.playWarning();
+        return false;
+      }
+      setShotCount((c) => c + 1);
+      setLastStatus({ type: 'success', text: `Captured ${filename} -> Live Stack`, retryable: false });
+      soundEngine.playFrameCaptured();
+      return true;
+    } catch (err) {
+      setLastStatus({
+        type: 'error',
+        text: err?.message || `Failed to upload ${filename}`,
+        retryable: false,
+      });
+      soundEngine.playWarning();
+      return false;
+    }
   }, [frameType, onCaptureFile, pairCode, settings.exposureTime]);
 
   const startCaptureSequence = async () => {
@@ -184,10 +206,56 @@ export default function PhoneCameraCapture({
   const handleNativeImport = async (files) => {
     if (!files || !files.length) return;
     soundEngine.playClick();
-    for (const file of Array.from(files)) {
-      await onCaptureFile(file, frameType, 15.0, pairCode);
-      setShotCount((c) => c + 1);
-      setLastStatus(`Imported ${file.name} -> Live Stack`);
+    const list = Array.from(files);
+    let imported = 0;
+    const failedFiles = [];
+    let lastError = null;
+
+    for (const file of list) {
+      try {
+        const result = await onCaptureFile(file, frameType, 15.0, pairCode);
+        const ok = typeof result === 'object' ? Boolean(result?.ok) : Boolean(result);
+        if (ok) {
+          imported += 1;
+          setShotCount((c) => c + 1);
+        } else {
+          failedFiles.push(file);
+          lastError =
+            (typeof result === 'object' && (result?.reason || result?.error)) ||
+            `Upload rejected for ${file.name}`;
+        }
+      } catch (err) {
+        failedFiles.push(file);
+        lastError = err?.message || `Failed to import ${file.name}`;
+      }
+    }
+
+    failedImportFilesRef.current = failedFiles;
+    if (nativeInputRef.current) {
+      nativeInputRef.current.value = '';
+    }
+
+    if (imported === 0) {
+      soundEngine.playWarning();
+      setLastStatus({
+        type: 'error',
+        text: lastError || `Failed to import ${list.length} file(s)`,
+        retryable: failedFiles.length > 0,
+      });
+    } else if (failedFiles.length > 0) {
+      soundEngine.playWarning();
+      setLastStatus({
+        type: 'warning',
+        text: `Imported ${imported}/${list.length} (${failedFiles.length} failed${lastError ? `: ${lastError}` : ''})`,
+        retryable: true,
+      });
+    } else {
+      soundEngine.playFrameCaptured();
+      setLastStatus({
+        type: 'success',
+        text: imported === 1 ? `Imported ${list[0].name} -> Live Stack` : `Imported ${imported} file(s) -> Live Stack`,
+        retryable: false,
+      });
     }
   };
 
@@ -340,9 +408,47 @@ export default function PhoneCameraCapture({
         )}
 
         {lastStatus && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full instrument-panel text-[11px] font-instrument flex items-center gap-1.5 text-[#38B2AC]">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{lastStatus}</span>
+          <div
+            id="phone-camera-status"
+            data-status-type={lastStatus.type}
+            role={lastStatus.type === 'error' ? 'alert' : 'status'}
+            className={`absolute top-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full border text-[11px] font-instrument flex items-center gap-2 max-w-[92vw] shadow-xl backdrop-blur-md ${
+              lastStatus.type === 'error'
+                ? isCrimson
+                  ? 'bg-[#120202]/95 border-red-600/70 text-red-300'
+                  : 'bg-[#190c0c]/95 border-[#D93829]/60 text-[#fca5a5]'
+                : lastStatus.type === 'warning'
+                  ? isCrimson
+                    ? 'bg-[#120202]/95 border-red-700/60 text-red-300'
+                    : 'bg-[#19150b]/95 border-[#E5A93C]/50 text-[#f6d38b]'
+                  : isCrimson
+                    ? 'bg-black/95 border-red-800/60 text-red-400'
+                    : 'instrument-panel text-[#38B2AC]'
+            }`}
+          >
+            {lastStatus.type === 'success' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="truncate">{lastStatus.text}</span>
+            {lastStatus.retryable && (
+              <button
+                type="button"
+                onClick={() => handleNativeImport(failedImportFilesRef.current)}
+                className="px-2 py-0.5 rounded-full border border-white/20 hover:bg-white/10 text-[10px] shrink-0"
+              >
+                Retry
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss status"
+              onClick={() => setLastStatus(null)}
+              className="opacity-65 hover:opacity-100 shrink-0"
+            >
+              <X className="w-3 h-3" />
+            </button>
           </div>
         )}
       </div>

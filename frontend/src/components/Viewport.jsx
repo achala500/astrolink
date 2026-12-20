@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   Columns2,
@@ -9,6 +10,7 @@ import {
   Grid3X3,
   Loader2,
   Maximize2,
+  RefreshCw,
   Smartphone,
   UploadCloud,
   X,
@@ -41,6 +43,8 @@ export default function Viewport({
   const refImageRef = useRef(null);
   const fileInputRef = useRef(null);
   const loupeCanvasRef = useRef(null);
+  const lastFilesRef = useRef([]);
+  const uploadTimerRef = useRef(null);
 
   // Transform state for pan & zoom
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -439,30 +443,89 @@ export default function Viewport({
   const handleFiles = async (files) => {
     if (!files || !files.length) return;
     const validFiles = Array.from(files);
+    lastFilesRef.current = validFiles;
+    if (uploadTimerRef.current) {
+      clearTimeout(uploadTimerRef.current);
+      uploadTimerRef.current = null;
+    }
 
     setUploadStatus({
       text: `Ingesting ${validFiles.length} sub-exposure(s) into West-Welford Stacker...`,
       progress: 0,
       type: 'info',
+      retryable: false,
     });
 
-    let successCount = 0;
-    if (onUploadFiles) {
-      successCount = await onUploadFiles(validFiles, (idx, fname) => {
-        setUploadStatus({
-          text: `Stacking ${idx + 1}/${validFiles.length}: ${fname}`,
-          progress: Math.round(((idx + 1) / validFiles.length) * 100),
-          type: 'info',
+    try {
+      let summary = { successCount: 0, failedCount: validFiles.length, totalCount: validFiles.length, lastReason: null };
+      if (onUploadFiles) {
+        const res = await onUploadFiles(validFiles, (idx, fname) => {
+          setUploadStatus({
+            text: `Stacking ${idx + 1}/${validFiles.length}: ${fname}`,
+            progress: Math.round(((idx + 1) / validFiles.length) * 100),
+            type: 'info',
+            retryable: false,
+          });
         });
-      });
-    }
+        if (typeof res === 'number') {
+          summary = {
+            successCount: res,
+            failedCount: Math.max(0, validFiles.length - res),
+            totalCount: validFiles.length,
+            lastReason: null,
+          };
+        } else if (res && typeof res === 'object') {
+          summary = {
+            successCount: res.successCount ?? 0,
+            failedCount: res.failedCount ?? Math.max(0, validFiles.length - (res.successCount ?? 0)),
+            totalCount: res.totalCount ?? validFiles.length,
+            lastReason: res.lastReason || res.errors?.[0]?.reason || null,
+          };
+        }
+      }
 
-    setUploadStatus({
-      text: `Stacked ${successCount}/${validFiles.length} sub-exposure(s)`,
-      progress: 100,
-      type: 'success',
-    });
-    setTimeout(() => setUploadStatus(null), 3200);
+      if (summary.successCount === 0) {
+        soundEngine.playWarning();
+        setUploadStatus({
+          text: summary.lastReason
+            ? `Upload rejected (0/${summary.totalCount}): ${summary.lastReason}`
+            : `Failed to stack 0/${summary.totalCount} sub-exposure(s).`,
+          progress: 100,
+          type: 'error',
+          retryable: true,
+        });
+      } else if (summary.failedCount > 0) {
+        soundEngine.playWarning();
+        setUploadStatus({
+          text: `Stacked ${summary.successCount}/${summary.totalCount} (${summary.failedCount} failed${
+            summary.lastReason ? `: ${summary.lastReason}` : ''
+          })`,
+          progress: 100,
+          type: 'warning',
+          retryable: true,
+        });
+      } else {
+        setUploadStatus({
+          text: `Stacked ${summary.successCount}/${summary.totalCount} sub-exposure(s)`,
+          progress: 100,
+          type: 'success',
+          retryable: false,
+        });
+        uploadTimerRef.current = setTimeout(() => setUploadStatus(null), 3200);
+      }
+    } catch (err) {
+      soundEngine.playWarning();
+      setUploadStatus({
+        text: err?.message || 'Upload failed unexpectedly. Check station connection.',
+        progress: 0,
+        type: 'error',
+        retryable: true,
+      });
+    } finally {
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
   };
 
   // Build radial flux vs Gaussian curve SVG path for PSF inspector
@@ -624,16 +687,65 @@ export default function Viewport({
         </div>
       )}
 
-      {/* Upload Progress Banner */}
+      {/* Upload Progress / Result Banner */}
       {uploadStatus && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full border instrument-panel flex items-center gap-3 text-xs">
+        <div
+          id="viewport-upload-status"
+          data-status-type={uploadStatus.type}
+          role={uploadStatus.type === 'error' ? 'alert' : 'status'}
+          className={`absolute bottom-24 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full border flex items-center gap-2.5 text-xs max-w-[92vw] shadow-2xl backdrop-blur-md ${
+            uploadStatus.type === 'error'
+              ? isCrimson
+                ? 'bg-[#120202]/95 border-red-600/70 text-red-300'
+                : 'bg-[#190c0c]/95 border-[#D93829]/60 text-[#fca5a5]'
+              : uploadStatus.type === 'warning'
+                ? isCrimson
+                  ? 'bg-[#120202]/95 border-red-700/60 text-red-300'
+                  : 'bg-[#19150b]/95 border-[#E5A93C]/50 text-[#f6d38b]'
+                : isCrimson
+                  ? 'bg-black/95 border-red-900/60 text-red-300'
+                  : 'instrument-panel'
+          }`}
+        >
           {uploadStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+          ) : uploadStatus.type === 'error' ? (
+            <AlertTriangle className={`w-4 h-4 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#D93829]'}`} />
+          ) : uploadStatus.type === 'warning' ? (
+            <AlertTriangle className={`w-4 h-4 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
           ) : (
-            <Loader2 className="w-4 h-4 text-[#E5A93C] animate-spin" />
+            <Loader2 className={`w-4 h-4 shrink-0 animate-spin ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
           )}
-          <span className="font-instrument">{uploadStatus.text}</span>
-          <span className="font-instrument font-semibold text-[#E5A93C]">{uploadStatus.progress}%</span>
+          <span className="font-instrument truncate">{uploadStatus.text}</span>
+          {uploadStatus.type === 'info' && (
+            <span className={`font-instrument font-semibold shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`}>
+              {uploadStatus.progress}%
+            </span>
+          )}
+          {uploadStatus.retryable && (
+            <button
+              type="button"
+              onClick={() => handleFiles(lastFilesRef.current)}
+              className={`ml-1 px-2.5 py-0.5 rounded-full border text-[11px] font-medium flex items-center gap-1 shrink-0 transition ${
+                isCrimson
+                  ? 'border-red-700/60 hover:bg-red-950/60 text-red-200'
+                  : 'border-white/20 hover:bg-white/10 text-[#F4F3EF]'
+              }`}
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Retry</span>
+            </button>
+          )}
+          {uploadStatus.type !== 'info' && (
+            <button
+              type="button"
+              aria-label="Dismiss upload status"
+              onClick={() => setUploadStatus(null)}
+              className="p-0.5 rounded-full opacity-65 hover:opacity-100 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       )}
 
