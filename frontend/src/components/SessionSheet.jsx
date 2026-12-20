@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertTriangle,
   X,
   Camera,
   Timer,
@@ -32,8 +33,16 @@ export default function SessionSheet({
   isRunning,
   onStartSequence,
   onStopSequence,
+  licenseStatus,
+  stackCount = 0,
+  onOpenLicense,
 }) {
   if (!isOpen) return null;
+
+  const isUnlimited = Boolean(licenseStatus?.isUnlimited);
+  const maxTrialFrames = licenseStatus?.maxFrames ?? 10;
+  const remainingTrialFrames = isUnlimited ? Infinity : Math.max(0, maxTrialFrames - stackCount);
+  const exceedsTrialCap = !isUnlimited && frameCount > remainingTrialFrames;
 
   const PRESETS = [5, 10, 15, 20, 30, 60, 120];
   const ISO_OPTIONS = ['Auto', '400', '800', '1600', '3200', '6400', '12800'];
@@ -112,14 +121,16 @@ export default function SessionSheet({
           </label>
           <div className="grid grid-cols-3 gap-2">
             {[
-              { id: 'quick', label: 'Quick Stack', sub: '15m · 45 subs', icon: Sparkles },
-              { id: 'deep', label: 'Deep Target', sub: '1h · 120 subs', icon: Target },
-              { id: 'all_night', label: 'All Night', sub: '5h · 300 subs', icon: Flame },
+              { id: 'quick', label: 'Quick Stack', sub: '15m · 45 subs', frames: 45, icon: Sparkles },
+              { id: 'deep', label: 'Deep Target', sub: '1h · 120 subs', frames: 120, icon: Target },
+              { id: 'all_night', label: 'All Night', sub: '5h · 300 subs', frames: 300, icon: Flame },
             ].map((p) => {
               const Icon = p.icon;
+              const presetExceedsTrial = !isUnlimited && p.frames > remainingTrialFrames;
               return (
                 <button
                   key={p.id}
+                  id={`session-preset-${p.id}`}
                   type="button"
                   onClick={() => applyGoalPreset(p.id)}
                   className="p-2.5 rounded-xl border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-left flex flex-col gap-0.5 transition-all active:scale-95"
@@ -129,11 +140,66 @@ export default function SessionSheet({
                     {p.label}
                   </span>
                   <span className="font-instrument text-[10px] opacity-55">{p.sub}</span>
+                  {presetExceedsTrial && (
+                    <span
+                      className={`mt-1 font-instrument text-[9px] uppercase tracking-wider ${
+                        isCrimson ? 'text-red-400' : 'text-[#E5A93C]'
+                      }`}
+                    >
+                      Stops at {maxTrialFrames}f (Trial)
+                    </span>
+                  )}
                 </button>
               );
             })}
           </div>
         </div>
+
+        {exceedsTrialCap && (
+          <div
+            id="session-trial-preflight-warning"
+            className={`p-3 rounded-xl border flex items-start justify-between gap-3 text-xs ${
+              isCrimson
+                ? 'bg-red-950/30 border-red-800/60 text-red-300'
+                : 'bg-[#E5A93C]/10 border-[#E5A93C]/35 text-[#FDE68A]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertTriangle
+                className={`w-4 h-4 shrink-0 mt-0.5 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`}
+              />
+              <div className="leading-snug">
+                <span className="font-semibold block">
+                  {remainingTrialFrames === 0
+                    ? `Trial Limit Reached (${Math.min(stackCount, maxTrialFrames)}/${maxTrialFrames} frames)`
+                    : `Trial Mode Stops After ${maxTrialFrames} Frames`}
+                </span>
+                <span className="opacity-85 font-instrument text-[11px]">
+                  {remainingTrialFrames === 0
+                    ? 'Activate AstroLink Pro to continue stacking additional sub-exposures.'
+                    : `This ${frameCount}-frame plan exceeds your ${remainingTrialFrames} remaining trial frame(s) and will stop at frame ${maxTrialFrames}.`}
+                </span>
+              </div>
+            </div>
+            {onOpenLicense && (
+              <button
+                id="session-upgrade-pro-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenLicense();
+                }}
+                className={`shrink-0 px-2.5 py-1.5 rounded-lg font-instrument text-[10px] font-semibold uppercase tracking-wider transition-all active:scale-95 ${
+                  isCrimson
+                    ? 'bg-red-600 text-black hover:bg-red-500'
+                    : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                }`}
+              >
+                Upgrade to Pro
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between font-instrument text-xs">

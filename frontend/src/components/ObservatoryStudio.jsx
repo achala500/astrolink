@@ -77,7 +77,10 @@ export default function ObservatoryStudio({
     soundEngine.playWarning();
   }, []);
 
-  const isUnlimited = telemetry?.license?.isUnlimited;
+  const isUnlimited = Boolean(telemetry?.license?.isUnlimited);
+  const maxTrialFrames = telemetry?.license?.maxFrames ?? 10;
+  const stackCount = telemetry?.stackCount ?? 0;
+  const trialUsed = Math.min(stackCount, maxTrialFrames);
   const activeTargetObj = telemetry?.sessionMetadata?.objectName;
 
   return (
@@ -164,14 +167,22 @@ export default function ObservatoryStudio({
             soundEngine.playClick();
             setLicenseModalOpen(true);
           }}
-          className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
-            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+          className={`h-9 px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
+            isCrimson
+              ? 'bg-black/95 border-red-700/70 text-red-400 hover:border-red-500'
+              : isUnlimited
+                ? 'instrument-panel hover:border-white/25'
+                : 'bg-[#E5A93C]/15 border-[#E5A93C]/45 text-[#E5A93C] hover:bg-[#E5A93C]/20'
           }`}
-          title="Offline Ed25519 License Status"
+          title={
+            isUnlimited
+              ? 'AstroLink Pro — Offline Ed25519 License Active'
+              : `Community Trial (${trialUsed}/${maxTrialFrames} frames used) — Click to Upgrade`
+          }
         >
-          <KeyRound className={`w-3.5 h-3.5 ${isUnlimited ? 'text-[#38B2AC]' : 'text-[#E5A93C]'}`} />
-          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
-            {isUnlimited ? 'PRO' : 'TRIAL'}
+          <KeyRound className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : isUnlimited ? 'text-[#38B2AC]' : 'text-[#E5A93C]'}`} />
+          <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider">
+            {isUnlimited ? 'PRO' : `${trialUsed}/${maxTrialFrames} TRIAL`}
           </span>
         </button>
 
@@ -200,6 +211,7 @@ export default function ObservatoryStudio({
         onToggleAudio={() => setAudioEnabled(soundEngine.toggleSound())}
         gpsCoords={gpsCoords}
         onPlayWarning={handlePlayWarning}
+        onOpenLicense={() => setLicenseModalOpen(true)}
       />
 
       {/* Non-Alarmist Studio Toast Notice */}
@@ -220,6 +232,7 @@ export default function ObservatoryStudio({
         onToggleFolderWatch={onToggleFolderWatch}
         onOpenSkyMap={onOpenSkyMap}
         onOpenConnections={() => setCameraModalOpen(true)}
+        onOpenLicense={() => setLicenseModalOpen(true)}
         beforeAfter={beforeAfter}
         starPsf={starPsf}
         loadingPsf={loadingPsf}
@@ -293,6 +306,12 @@ export default function ObservatoryStudio({
         isRunning={isRunning}
         onStartSequence={onStartSequence}
         onStopSequence={onStopSequence}
+        licenseStatus={telemetry?.license}
+        stackCount={stackCount}
+        onOpenLicense={() => {
+          setSessionSheetOpen(false);
+          setLicenseModalOpen(true);
+        }}
       />
 
       <ExportSheet
@@ -340,6 +359,7 @@ export default function ObservatoryStudio({
         onClose={() => setLicenseModalOpen(false)}
         isCrimson={isCrimson}
         backendUrl={backendUrl}
+        stackCount={stackCount}
       />
     </div>
   );
