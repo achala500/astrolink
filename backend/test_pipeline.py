@@ -226,7 +226,7 @@ def run_stacker_stage(aligned_frames: List[np.ndarray], streak_masks: List[np.nd
 
     stacker = WelfordStacker(sigma_clip=2.5, min_samples_for_clip=3)
 
-    for i, (frame, mask) in enumerate(zip(aligned_frames, streak_masks)):
+    for frame, mask in zip(aligned_frames, streak_masks):
         stacker.add_frame(frame, mask=mask)
         ram_mb = stacker.get_memory_usage_mb()
         assert ram_mb < 200.0, f"RAM usage exceeded 200MB: {ram_mb:.2f}MB"

@@ -12,11 +12,10 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -109,7 +108,6 @@ def triage_feedback():
 
         # Check if already has an issue or is resolved
         current_status = entry.get("status", "pending")
-        existing_issue_num = entry.get("jules_issue_number")
 
         # 1. Search GitHub to see if an issue already exists (prevents duplicate runs)
         existing_issue = find_existing_issue_for_feedback(feedback_id)
