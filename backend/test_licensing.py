@@ -99,3 +99,68 @@ def test_stacking_frame_limit_enforcement():
     assert res["accepted"] is False
     assert res["reason"] == "license_limit_reached"
     assert "TRIAL_LIMIT" in res["details"]
+
+
+def test_upload_trial_limit_broadcasts_websocket_telemetry():
+    """POST /api/upload returning 422 on license_limit_reached must broadcast TRIAL_LIMIT over WebSocket."""
+    from fastapi.testclient import TestClient
+    from backend.app.main import app, license_manager, session
+
+    license_manager.deactivate()
+    session.reset()
+    session.stacker.total_frames_processed = UNVERIFIED_FRAME_LIMIT
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as ws:
+            init_msg = ws.receive_json()
+            assert init_msg["type"] == "telemetry"
+
+            resp = client.post(
+                "/api/upload",
+                files={"file": ("frame_011.jpg", b"dummy", "image/jpeg")},
+            )
+            assert resp.status_code == 422
+            body = resp.json()
+            assert body["reason"] == "license_limit_reached"
+            assert "TRIAL_LIMIT" in body["details"]
+
+            ws_msg = ws.receive_json()
+            assert ws_msg["type"] == "telemetry"
+            assert "TRIAL_LIMIT" in (ws_msg.get("alertMessage") or "")
+            assert ws_msg["license"]["isUnlimited"] is False
+
+    session.reset()
+
+
+def test_license_deactivate_broadcasts_websocket_telemetry():
+    """POST /api/license/deactivate must broadcast updated trial license telemetry to connected WebSocket clients."""
+    from fastapi.testclient import TestClient
+    from backend.app.main import app, license_manager, session
+
+    valid_key = mint_license("Broadcast Tester", "lifetime")
+    session.reset()
+
+    with TestClient(app) as client:
+        try:
+            with client.websocket_connect("/ws") as ws:
+                init_msg = ws.receive_json()
+                assert init_msg["type"] == "telemetry"
+
+                act_resp = client.post("/api/license/activate", json={"key": valid_key})
+                assert act_resp.status_code == 200
+                act_ws = ws.receive_json()
+                assert act_ws["type"] == "telemetry"
+                assert act_ws["license"]["isUnlimited"] is True
+
+                deact_resp = client.post("/api/license/deactivate")
+                assert deact_resp.status_code == 200
+                assert deact_resp.json()["license"]["isUnlimited"] is False
+
+                deact_ws = ws.receive_json()
+                assert deact_ws["type"] == "telemetry"
+                assert deact_ws["license"]["isUnlimited"] is False
+                assert deact_ws["license"]["maxFrames"] == UNVERIFIED_FRAME_LIMIT
+        finally:
+            license_manager.deactivate()
+            session.reset()
+

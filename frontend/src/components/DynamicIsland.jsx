@@ -15,6 +15,7 @@ import {
   VolumeX,
   Compass,
   Cpu,
+  X,
 } from 'lucide-react';
 
 export default function DynamicIsland({
@@ -25,6 +26,7 @@ export default function DynamicIsland({
   onToggleAudio,
   gpsCoords,
   onPlayWarning,
+  onOpenLicense,
 }) {
   const [expanded, setExpanded] = useState(false);
   const [dismissedMsg, setDismissedMsg] = useState(null);
@@ -39,6 +41,13 @@ export default function DynamicIsland({
   const ramMb = telemetry?.ramMb ?? 0;
   const alertMessage = telemetry?.alertMessage ?? null;
   const isRunning = telemetry?.intervalometerRunning ?? false;
+  const isUnlimited = Boolean(telemetry?.license?.isUnlimited);
+  const isTrialLimitAlert = Boolean(
+    !isUnlimited &&
+      alertMessage &&
+      (alertMessage.toUpperCase().includes('TRIAL_LIMIT') ||
+        alertMessage.toLowerCase().includes('free tier limited'))
+  );
 
   const formatDuration = (seconds) => {
     const s = Math.floor(seconds);
@@ -54,7 +63,16 @@ export default function DynamicIsland({
   let activeAlert = null;
   if (alertMessage && alertMessage !== dismissedMsg) {
     const lower = alertMessage.toLowerCase();
-    if (lower.includes('eccentricity') || lower.includes('wind') || lower.includes('jitter')) {
+    if (isTrialLimitAlert) {
+      const cleanSubtitle = alertMessage.replace(/^TRIAL_LIMIT:\s*/i, '').trim();
+      activeAlert = {
+        title: 'Trial Limit Reached',
+        subtitle: cleanSubtitle || 'Free tier limited to 10 frames. Activate Pro for unlimited sessions.',
+        icon: AlertTriangle,
+        color: isCrimson ? 'text-red-400' : 'text-[#E5A93C]',
+        isTrialLimit: true,
+      };
+    } else if (lower.includes('eccentricity') || lower.includes('wind') || lower.includes('jitter')) {
       activeAlert = {
         title: 'Frame Skipped',
         subtitle: alertMessage,
@@ -89,11 +107,14 @@ export default function DynamicIsland({
     if (!alertMessage) return undefined;
     if (onPlayWarning) onPlayWarning();
 
+    // Keep TRIAL_LIMIT alerts persistent until the user upgrades or dismisses
+    if (isTrialLimitAlert) return undefined;
+
     const timer = setTimeout(() => {
       setDismissedMsg(alertMessage);
     }, 6500);
     return () => clearTimeout(timer);
-  }, [alertMessage, onPlayWarning]);
+  }, [alertMessage, isTrialLimitAlert, onPlayWarning]);
 
   return (
     <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center pointer-events-auto">
@@ -263,15 +284,63 @@ export default function DynamicIsland({
 
       {activeAlert && (
         <div
-          className={`mt-2 flex items-center gap-3 px-4 py-2 rounded-xl border text-xs shadow-xl backdrop-blur-xl ${
-            isCrimson ? 'bg-black/95 border-red-800/60' : 'instrument-panel'
+          id={activeAlert.isTrialLimit ? 'dynamic-island-trial-alert' : undefined}
+          className={`mt-2 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs shadow-xl backdrop-blur-xl max-w-[94vw] sm:max-w-xl ${
+            activeAlert.isTrialLimit
+              ? isCrimson
+                ? 'bg-black/95 border-red-700/70 text-red-400'
+                : 'bg-[#191408]/95 border-[#E5A93C]/40 text-[#FDE68A]'
+              : isCrimson
+                ? 'bg-black/95 border-red-800/60'
+                : 'instrument-panel'
           }`}
         >
-          <activeAlert.icon className={`w-4 h-4 shrink-0 ${activeAlert.color}`} />
-          <div className="flex flex-col text-left">
-            <span className={`font-semibold text-[11px] ${activeAlert.color}`}>{activeAlert.title}</span>
-            <span className="text-[11px] opacity-75 line-clamp-1">{activeAlert.subtitle}</span>
+          <div className="flex items-start gap-2.5 min-w-0">
+            <activeAlert.icon className={`w-4 h-4 shrink-0 mt-0.5 ${activeAlert.color}`} />
+            <div className="flex flex-col text-left min-w-0">
+              <span className={`font-semibold text-[11px] ${activeAlert.color}`}>{activeAlert.title}</span>
+              <span
+                className={`text-[11px] leading-snug ${
+                  activeAlert.isTrialLimit ? 'opacity-90' : 'opacity-75 line-clamp-1'
+                }`}
+              >
+                {activeAlert.subtitle}
+              </span>
+            </div>
           </div>
+
+          {activeAlert.isTrialLimit && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenLicense && (
+                <button
+                  id="dynamic-island-upgrade-btn"
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenLicense();
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-instrument text-[11px] font-semibold transition-all active:scale-95 ${
+                    isCrimson
+                      ? 'bg-red-600 text-black hover:bg-red-500'
+                      : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                  }`}
+                >
+                  Upgrade
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss trial limit notice"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDismissedMsg(alertMessage);
+                }}
+                className="p-1 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

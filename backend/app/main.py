@@ -958,6 +958,13 @@ async def upload_frame(
         result = session.process_sub_exposure(data, filename=filename, sub_exp_seconds=exposure_seconds)
 
         if not result.get("accepted"):
+            if result.get("reason") == "license_limit_reached":
+                ws_payload = {
+                    "type": "telemetry",
+                    **(result.get("telemetry") or session.build_telemetry_dict()),
+                    "preview": session.last_preview_webp_b64,
+                }
+                await ws_manager.broadcast_json(ws_payload)
             return JSONResponse(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 content={
@@ -965,6 +972,7 @@ async def upload_frame(
                     "reason": result.get("reason"),
                     "details": result.get("details"),
                     "telemetry": result.get("telemetry"),
+                    "license": result.get("license"),
                 },
             )
 
@@ -1536,6 +1544,12 @@ async def activate_license(payload: Dict[str, Any]):
 async def deactivate_license():
     """Deactivates active license and reverts to community trial mode."""
     license_manager.deactivate()
+    session.last_alert_message = None
+    await ws_manager.broadcast_json({
+        "type": "telemetry",
+        **session.build_telemetry_dict(),
+        "preview": session.last_preview_webp_b64,
+    })
     return {
         "status": "deactivated",
         "license": license_manager.status.to_dict(),

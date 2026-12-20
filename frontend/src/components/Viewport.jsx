@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   Columns2,
@@ -27,6 +28,7 @@ export default function Viewport({
   onToggleFolderWatch,
   onOpenSkyMap,
   onOpenConnections,
+  onOpenLicense,
   beforeAfter,
   starPsf,
   loadingPsf,
@@ -65,6 +67,13 @@ export default function Viewport({
   // Drag & Drop & Upload State
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadStatus, setUploadStatus] = useState(null);
+  const uploadTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (uploadTimerRef.current) clearTimeout(uploadTimerRef.current);
+    };
+  }, []);
 
   const stackCount = telemetry?.stackCount ?? 0;
   const fwhm = telemetry?.fwhm ?? 0;
@@ -440,29 +449,58 @@ export default function Viewport({
     if (!files || !files.length) return;
     const validFiles = Array.from(files);
 
+    if (uploadTimerRef.current) {
+      clearTimeout(uploadTimerRef.current);
+      uploadTimerRef.current = null;
+    }
+
     setUploadStatus({
       text: `Ingesting ${validFiles.length} sub-exposure(s) into West-Welford Stacker...`,
       progress: 0,
       type: 'info',
     });
 
-    let successCount = 0;
+    let result = {
+      stackedCount: 0,
+      totalCount: validFiles.length,
+      rejectedCount: 0,
+      skippedCount: 0,
+      reason: null,
+      details: null,
+    };
+
     if (onUploadFiles) {
-      successCount = await onUploadFiles(validFiles, (idx, fname) => {
+      const res = await onUploadFiles(validFiles, (idx, fname) => {
         setUploadStatus({
           text: `Stacking ${idx + 1}/${validFiles.length}: ${fname}`,
           progress: Math.round(((idx + 1) / validFiles.length) * 100),
           type: 'info',
         });
       });
+      if (typeof res === 'number') {
+        result.stackedCount = res;
+      } else if (res && typeof res === 'object') {
+        result = { ...result, ...res };
+      }
+    }
+
+    if (result.reason === 'license_limit_reached') {
+      const maxFrames = telemetry?.license?.maxFrames ?? 10;
+      setUploadStatus({
+        text: `Trial limit reached (${maxFrames} frames): Stacked ${result.stackedCount} of ${result.totalCount} sub-exposure(s) (${result.skippedCount} skipped).`,
+        progress: Math.round((result.stackedCount / Math.max(1, result.totalCount)) * 100),
+        type: 'warning',
+        reason: 'license_limit_reached',
+      });
+      return;
     }
 
     setUploadStatus({
-      text: `Stacked ${successCount}/${validFiles.length} sub-exposure(s)`,
+      text: `Stacked ${result.stackedCount}/${result.totalCount} sub-exposure(s)`,
       progress: 100,
       type: 'success',
     });
-    setTimeout(() => setUploadStatus(null), 3200);
+    uploadTimerRef.current = setTimeout(() => setUploadStatus(null), 3200);
   };
 
   // Build radial flux vs Gaussian curve SVG path for PSF inspector
@@ -624,17 +662,60 @@ export default function Viewport({
         </div>
       )}
 
-      {/* Upload Progress Banner */}
+      {/* Upload Progress / Trial Limit Banner */}
       {uploadStatus && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full border instrument-panel flex items-center gap-3 text-xs">
-          {uploadStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
-          ) : (
-            <Loader2 className="w-4 h-4 text-[#E5A93C] animate-spin" />
-          )}
-          <span className="font-instrument">{uploadStatus.text}</span>
-          <span className="font-instrument font-semibold text-[#E5A93C]">{uploadStatus.progress}%</span>
-        </div>
+        uploadStatus.type === 'warning' ? (
+          <div
+            id="viewport-trial-limit-banner"
+            className={`absolute bottom-24 left-1/2 -translate-x-1/2 z-40 w-[92vw] max-w-xl px-4 py-2.5 rounded-xl border backdrop-blur-xl shadow-2xl flex items-center justify-between gap-3 text-xs ${
+              isCrimson
+                ? 'bg-black/95 border-red-700/70 text-red-400'
+                : 'bg-[#191408]/95 border-[#E5A93C]/45 text-[#FDE68A]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertTriangle className={`w-4 h-4 shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+              <span className="font-instrument leading-snug">{uploadStatus.text}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenLicense && (
+                <button
+                  id="viewport-upgrade-pro-btn"
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onOpenLicense();
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-instrument text-[11px] font-semibold transition-all active:scale-95 ${
+                    isCrimson
+                      ? 'bg-red-600 text-black hover:bg-red-500'
+                      : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                  }`}
+                >
+                  Upgrade to Pro
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss upload notice"
+                onClick={() => setUploadStatus(null)}
+                className="p-1 rounded-lg hover:bg-white/10 opacity-70 hover:opacity-100"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full border instrument-panel flex items-center gap-3 text-xs">
+            {uploadStatus.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
+            ) : (
+              <Loader2 className="w-4 h-4 text-[#E5A93C] animate-spin" />
+            )}
+            <span className="font-instrument">{uploadStatus.text}</span>
+            <span className="font-instrument font-semibold text-[#E5A93C]">{uploadStatus.progress}%</span>
+          </div>
+        )
       )}
 
       {/* Split-Wipe Divider Slider Bar when active */}

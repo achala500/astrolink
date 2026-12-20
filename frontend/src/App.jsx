@@ -437,15 +437,20 @@ export default function App() {
         if (frameType !== 'light') {
           const cal = await localEngineRef.current.addCalibrationFile(frameType, file);
           setTelemetry((prev) => ({ ...prev, calibration: cal }));
-          return true;
+          return { accepted: true, reason: null, details: null, telemetry: null };
         }
         const res = await localEngineRef.current.ingestFile(file, expSeconds);
         if (res.accepted) {
           setTelemetry((prev) => ({ ...prev, ...res.telemetry }));
           if (res.preview) setPreviewUrl(res.preview);
-          return true;
+          return { accepted: true, reason: null, details: null, telemetry: res.telemetry || null };
         }
-        return false;
+        return {
+          accepted: false,
+          reason: res.reason || 'rejected',
+          details: res.details || null,
+          telemetry: res.telemetry || null,
+        };
       }
 
       const formData = new FormData();
@@ -458,34 +463,80 @@ export default function App() {
         if (r.ok) {
           const data = await r.json();
           if (data.telemetry) setTelemetry(data.telemetry);
-          return true;
+          return { accepted: true, reason: null, details: null, telemetry: data.telemetry || null };
         }
-        return false;
+        return { accepted: false, reason: 'calibration_rejected', details: null, telemetry: null };
       }
 
       const qp = new URLSearchParams({ exposure_seconds: String(expSeconds || 15) });
       if (pairCode) qp.set('pair_code', pairCode);
       const r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, { method: 'POST', body: formData });
-      if (r.ok) {
-        const data = await r.json();
-        if (data.telemetry) setTelemetry(data.telemetry);
-        if (data.preview) setPreviewUrl(data.preview);
-        return true;
+      let data = null;
+      try {
+        data = await r.json();
+      } catch {
+        data = null;
       }
-      return false;
+
+      if (r.ok) {
+        if (data?.telemetry) setTelemetry(data.telemetry);
+        if (data?.preview) setPreviewUrl(data.preview);
+        return { accepted: true, reason: null, details: null, telemetry: data?.telemetry || null };
+      }
+
+      if (r.status === 422 && data) {
+        if (data.telemetry) setTelemetry(data.telemetry);
+        return {
+          accepted: false,
+          reason: data.reason || 'rejected',
+          details: data.details || null,
+          telemetry: data.telemetry || null,
+        };
+      }
+
+      return {
+        accepted: false,
+        reason: data?.reason || 'upload_error',
+        details: data?.details || data?.detail || null,
+        telemetry: data?.telemetry || null,
+      };
     },
     [httpUrl, isStandalone]
   );
 
   const handleUploadFiles = useCallback(
     async (files, onProgress = null) => {
-      let okCount = 0;
+      let stackedCount = 0;
+      let rejectedCount = 0;
+      let skippedCount = 0;
+      let reason = null;
+      let details = null;
+
       for (let i = 0; i < files.length; i++) {
-        const ok = await ingestSingleFile(files[i], 'light', exposureSeconds, initialParams.pair);
-        if (ok) okCount++;
+        const res = await ingestSingleFile(files[i], 'light', exposureSeconds, initialParams.pair);
+        if (res.accepted) {
+          stackedCount++;
+        } else {
+          rejectedCount++;
+          if (res.reason === 'license_limit_reached') {
+            reason = 'license_limit_reached';
+            details = res.details;
+            skippedCount = files.length - i;
+            if (onProgress) onProgress(i, files[i].name);
+            break;
+          }
+        }
         if (onProgress) onProgress(i, files[i].name);
       }
-      return okCount;
+
+      return {
+        stackedCount,
+        totalCount: files.length,
+        rejectedCount,
+        skippedCount,
+        reason,
+        details,
+      };
     },
     [exposureSeconds, ingestSingleFile, initialParams.pair]
   );
@@ -495,7 +546,8 @@ export default function App() {
       const files = Array.from(fileList || []);
       let count = 0;
       for (const f of files) {
-        if (await ingestSingleFile(f, frameType, exposureSeconds)) count++;
+        const res = await ingestSingleFile(f, frameType, exposureSeconds);
+        if (res.accepted) count++;
       }
       showNotice(`Loaded ${count} ${frameType} calibration frame(s)`);
     },
