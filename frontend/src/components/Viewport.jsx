@@ -41,6 +41,7 @@ export default function Viewport({
   const refImageRef = useRef(null);
   const fileInputRef = useRef(null);
   const loupeCanvasRef = useRef(null);
+  const renderCanvasRef = useRef(null);
 
   // Transform state for pan & zoom
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -74,7 +75,7 @@ export default function Viewport({
 
   const fitToScreen = useCallback((img = imageRef.current) => {
     const canvas = canvasRef.current;
-    if (!canvas || !img || !img.width || !img.height) return;
+    if (!canvas || !canvas.width || !canvas.height || !img || !img.width || !img.height) return;
 
     const scaleX = canvas.width / img.width;
     const scaleY = canvas.height / img.height;
@@ -99,14 +100,22 @@ export default function Viewport({
   useEffect(() => {
     if (!referencePreviewUrl) {
       refImageRef.current = null;
+      renderCanvasRef.current?.();
       return;
     }
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (cancelled) return;
       refImageRef.current = img;
+      renderCanvasRef.current?.();
     };
     img.src = referencePreviewUrl;
+
+    return () => {
+      cancelled = true;
+    };
   }, [referencePreviewUrl]);
 
   const renderStarFieldPlaceholder = useCallback((ctx, w, h, crimson) => {
@@ -270,47 +279,84 @@ export default function Viewport({
   }, [transform, targetPoint, showLoupe, isCrimson, effectiveSplit, splitPct, showTiltGrid, zoneFwhm, renderStarFieldPlaceholder, renderReticle, renderLoupe]);
 
   useEffect(() => {
+    renderCanvasRef.current = renderCanvas;
+  }, [renderCanvas]);
+
+  useEffect(() => {
     if (!previewUrl) {
       imageRef.current = null;
       hasInitiallyFittedRef.current = false;
-      renderCanvas();
+      renderCanvasRef.current?.();
       return;
     }
 
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (cancelled) return;
       imageRef.current = img;
+      const canvas = canvasRef.current;
       if (!hasInitiallyFittedRef.current) {
-        hasInitiallyFittedRef.current = true;
-        fitToScreen(img);
+        if (canvas && canvas.width > 0 && canvas.height > 0) {
+          hasInitiallyFittedRef.current = true;
+          fitToScreen(img);
+        }
       } else {
-        renderCanvas();
+        renderCanvasRef.current?.();
       }
     };
     img.src = previewUrl;
-  }, [previewUrl, fitToScreen, renderCanvas]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [previewUrl, fitToScreen]);
 
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
     const handleResize = () => {
-      const container = containerRef.current;
       const canvas = canvasRef.current;
-      if (!container || !canvas) return;
-      canvas.width = container.clientWidth;
-      canvas.height = container.clientHeight;
+      if (!canvas) return;
+
+      const nextWidth = container.clientWidth;
+      const nextHeight = container.clientHeight;
+      if (nextWidth === 0 || nextHeight === 0) return;
+      if (canvas.width === nextWidth && canvas.height === nextHeight) return;
+
+      canvas.width = nextWidth;
+      canvas.height = nextHeight;
+
       if (imageRef.current) {
+        hasInitiallyFittedRef.current = true;
         fitToScreen(imageRef.current);
       } else {
-        renderCanvas();
+        renderCanvasRef.current?.();
       }
     };
+
     handleResize();
+
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(container);
+    }
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [renderCanvas, fitToScreen]);
+
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [fitToScreen]);
 
   useEffect(() => {
-    renderCanvas();
+    const rafId = window.requestAnimationFrame(() => {
+      renderCanvas();
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [renderCanvas]);
 
   const handleWheel = (e) => {
