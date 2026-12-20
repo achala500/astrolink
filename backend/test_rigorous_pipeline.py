@@ -11,6 +11,9 @@ Performs parameter sweeps, torture tests, and memory profiling across:
 
 from __future__ import annotations
 
+import time
+import tracemalloc
+
 import cv2
 import numpy as np
 import pytest
@@ -175,3 +178,80 @@ class TestRigorousPipelineSuite:
         res = check_star_eccentricity(canvas, max_eccentricity=0.60)
         assert bool(res) is False, "Smeared oblong stars must be rejected!"
         assert res.value > 0.60
+
+    def test_welford_3mp_rgb_memory_and_latency_regression(self):
+        """Regression test verifying 3MP RGB stacking stays <200MB peak traced RAM with fast clipping."""
+        rng = np.random.default_rng(42)
+        h, w = 1500, 2000  # 3MP RGB
+        weights = [1.0, 1.2, 0.9, 1.1, 1.3, 0.8]
+
+        # Pre-generate frames before starting tracemalloc so we measure stacker allocations only
+        frames = [
+            (np.full((h, w, 3), 0.2, dtype=np.float32) + rng.normal(0.0, 0.01, (h, w, 3)).astype(np.float32))
+            for _ in range(len(weights))
+        ]
+        # Inject coherent RGB outlier patch on frame 4 (single-channel spike must reject all 3 channels)
+        frames[4][700:710, 800:810, 0] = 0.99
+        footprint_border = np.ones((h, w), dtype=bool)
+        footprint_border[:10, :] = False
+
+        tracemalloc.start()
+        try:
+            stacker = WelfordStacker(sigma_clip=2.5, min_samples_for_clip=3)
+            frame_times_ms = []
+            counts_before_outlier_patch = None
+            counts_after_outlier_patch = None
+            counts_before_border = None
+            counts_after_border = None
+            for idx, (frame, weight) in enumerate(zip(frames, weights)):
+                fp = footprint_border if idx == 4 else None
+                if idx == 4:
+                    counts_before_outlier_patch = stacker.counts[700:710, 800:810].copy()
+                    counts_before_border = stacker.counts[:10, :].copy()
+                t0 = time.perf_counter()
+                stacker.add_frame(frame, weight=weight, footprint=fp)
+                frame_times_ms.append((time.perf_counter() - t0) * 1000.0)
+                if idx == 4:
+                    counts_after_outlier_patch = stacker.counts[700:710, 800:810].copy()
+                    counts_after_border = stacker.counts[:10, :].copy()
+            _, peak_bytes = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        peak_mb = peak_bytes / (1024.0 * 1024.0)
+        buf_mb = stacker.get_memory_usage_mb()
+        clipped_median_ms = float(np.median(frame_times_ms[3:]))
+        print(
+            f"\n[3MP RGB Stacker Regression] Peak traced RAM: {peak_mb:.1f} MB, "
+            f"Buffers: {buf_mb:.1f} MB, Clipped median: {clipped_median_ms:.1f} ms"
+        )
+
+        assert peak_mb < 200.0, f"Peak traced memory exceeded 200MB budget: {peak_mb:.1f} MB"
+        assert buf_mb < 200.0, f"Stacker buffer memory exceeded 200MB budget: {buf_mb:.1f} MB"
+        assert clipped_median_ms < 2500.0, f"Clipped 3MP frame latency too high: {clipped_median_ms:.1f} ms"
+
+        counts = stacker.get_counts()
+        assert counts.shape == (h, w)
+        assert counts.dtype == np.uint32
+        assert np.array_equal(counts_after_outlier_patch, counts_before_outlier_patch), (
+            "RGB outlier patch was not clipped on frame 4"
+        )
+        assert np.array_equal(counts_after_border, counts_before_border), (
+            "Footprint border exclusion was not respected on frame 4"
+        )
+
+        result = stacker.get_result()
+        assert result.shape == (h, w, 3)
+        assert result.dtype == np.float32
+        assert np.isfinite(result).all()
+        assert np.all(np.abs(result[705, 805] - 0.2) < 0.05), (
+            f"Outlier leaked into RGB master stack: {result[705, 805]}"
+        )
+
+        # Verify weighted average equivalence on a sample of unclipped pixels (counts == 6)
+        unclipped_y, unclipped_x = np.where(counts[100:120, 100:120] == len(weights))
+        assert len(unclipped_y) > 0
+        sy, sx = unclipped_y + 100, unclipped_x + 100
+        w_arr = np.asarray(weights, dtype=np.float64)
+        expected = sum(w_i * f[sy, sx].astype(np.float64) for w_i, f in zip(w_arr, frames)) / np.sum(w_arr)
+        assert np.allclose(result[sy, sx], expected.astype(np.float32), atol=1e-4, rtol=1e-4)

@@ -369,6 +369,96 @@ def test_stacker(stacked_image_fixture: np.ndarray, frames_fixture: List[np.ndar
     assert stacked_image_fixture.dtype == np.float32
 
 
+def test_stacker_weighted_rgb_equivalence_and_2d_counts() -> None:
+    """Verifies float32 WelfordStacker matches float64 reference West-Welford math and uses 2D counts."""
+    rng = np.random.default_rng(2026)
+    h, w = 80, 80  # Small frame: strided MAD uses stride=1 and matches full-frame MAD exactly
+    weights = [1.4, 0.9, 1.2, 0.7, 1.5, 1.1]
+    sigma_clip = 2.5
+    min_samples = 3
+
+    frames = [
+        (np.full((h, w, 3), 0.25, dtype=np.float32) + rng.normal(0.0, 0.006, (h, w, 3)).astype(np.float32))
+        for _ in range(len(weights))
+    ]
+    # Inject a single-channel outlier on frame 4 to exercise luminance-coherent RGB clipping
+    frames[4][30:35, 40:45, 0] = 0.95
+
+    stacker = WelfordStacker(sigma_clip=sigma_clip, min_samples_for_clip=min_samples)
+
+    # Reference float64 West-Welford + coherent RGB sigma clipping
+    ref_mean = np.zeros((h, w, 3), dtype=np.float64)
+    ref_m2 = np.zeros((h, w, 3), dtype=np.float64)
+    ref_counts = np.zeros((h, w), dtype=np.uint32)
+    ref_w_sum = np.zeros((h, w), dtype=np.float64)
+
+    for idx, (frame, weight) in enumerate(zip(frames, weights)):
+        mask = np.zeros((h, w), dtype=bool)
+        footprint = np.ones((h, w), dtype=bool)
+        if idx == 0:
+            # Leave a 5x5 corner unpopulated on frame 0
+            footprint[:5, :5] = False
+        if idx >= 1:
+            # Keep [0:2, 0:2] at 0 samples and [2:4, 0:2] at 1 sample to test zero/single-sample variance guards
+            mask[:2, :2] = True
+        if idx >= 2:
+            mask[2:4, :2] = True
+
+        stacker.add_frame(frame, mask=mask, weight=weight, footprint=footprint)
+
+        # Reference step
+        x64 = frame.astype(np.float64)
+        eff_w = float(max(0.05, weight))
+        valid_2d = (~mask) & footprint
+        clip_cand = (ref_counts >= min_samples) & valid_2d
+        if np.any(clip_cand):
+            ref_var = np.zeros_like(ref_m2)
+            v_mask = ref_counts > 1
+            c_f = np.maximum(1.0, ref_counts.astype(np.float64))
+            eff_denom = ref_w_sum * ((c_f - 1.0) / c_f)
+            safe = v_mask & (eff_denom > 1e-8)
+            ref_var[safe] = ref_m2[safe] / eff_denom[safe, np.newaxis]
+            ref_std = np.sqrt(np.maximum(0.0, ref_var))
+            diff = np.abs(x64 - ref_mean)
+            med_diff = float(np.median(diff))
+            sigma_frame = max(1e-4, 1.4826 * float(np.median(np.abs(diff - med_diff))))
+            dof_scale = np.where(ref_counts < 8, 1.35, 1.0)[:, :, np.newaxis]
+            threshold = np.maximum(sigma_clip * dof_scale * ref_std, sigma_clip * 0.85 * sigma_frame)
+            is_outlier = clip_cand & np.any(diff > threshold, axis=2)
+            valid_2d &= ~is_outlier
+
+        if np.any(valid_2d):
+            ref_w_sum[valid_2d] += eff_w
+            ref_counts[valid_2d] += 1
+            w_ratio = eff_w / np.maximum(1e-6, ref_w_sum[valid_2d])[:, np.newaxis]
+            delta = x64[valid_2d] - ref_mean[valid_2d]
+            ref_mean[valid_2d] += w_ratio * delta
+            delta2 = x64[valid_2d] - ref_mean[valid_2d]
+            ref_m2[valid_2d] += eff_w * delta * delta2
+
+    counts = stacker.get_counts()
+    assert counts.shape == (h, w)
+    assert counts.dtype == np.uint32
+    assert np.array_equal(counts, ref_counts)
+
+    res = stacker.get_result()
+    assert res.dtype == np.float32
+    assert np.allclose(res, ref_mean.astype(np.float32), atol=1e-5, rtol=1e-5)
+
+    # Verify variance matches reference and guards zero/single-sample pixels cleanly
+    var = stacker.get_variance()
+    assert var.dtype == np.float32
+    assert np.isfinite(var).all()
+    assert np.all(var[:4, :2, :] == 0.0)
+
+    ref_var_final = np.zeros_like(ref_m2)
+    c_f = np.maximum(1.0, ref_counts.astype(np.float64))
+    eff_denom = ref_w_sum * ((c_f - 1.0) / c_f)
+    safe = (ref_counts > 1) & (eff_denom > 1e-8)
+    ref_var_final[safe] = ref_m2[safe] / eff_denom[safe, np.newaxis]
+    assert np.allclose(var, ref_var_final.astype(np.float32), atol=1e-5, rtol=1e-4)
+
+
 def test_gradient(clean_image_fixture: np.ndarray, stacked_image_fixture: np.ndarray) -> None:
     assert clean_image_fixture.shape == stacked_image_fixture.shape
     assert np.median(clean_image_fixture) > 0.02
