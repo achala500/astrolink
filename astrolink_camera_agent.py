@@ -22,14 +22,17 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import shutil
 import socket
 import subprocess  # nosec B404
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Optional
@@ -58,22 +61,114 @@ SUPPORTED_EXTENSIONS = {
 }
 
 
-def discover_server_via_mdns() -> Optional[str]:
-    """Attempts to discover astrolink.local:8080 via mDNS."""
+MDNS_SERVICE_TYPE = "_http._tcp.local."
+MDNS_SERVICE_NAME_PREFIX = "astrolink."
+MDNS_SERVER_HOSTNAME = "astrolink.local."
+ASTROLINK_APP_ID = "astrolink"
+
+
+class MultipleServersFoundError(RuntimeError):
+    """Raised when mDNS discovery finds more than one verified AstroLink server."""
+
+    def __init__(self, candidates: list[str]) -> None:
+        self.candidates = list(candidates)
+        formatted = ", ".join(self.candidates)
+        super().__init__(
+            f"Multiple verified AstroLink servers discovered ({formatted}). "
+            "Pass --server <URL> explicitly to choose which server to use."
+        )
+
+
+def _decode_mdns_properties(properties: Optional[dict]) -> dict[str, str]:
+    """Normalizes Zeroconf TXT record keys and values to lowercase strings."""
+    decoded: dict[str, str] = {}
+    if not properties:
+        return decoded
+    for raw_key, raw_val in properties.items():
+        if isinstance(raw_key, bytes):
+            key = raw_key.decode("utf-8", errors="ignore").strip().lower()
+        else:
+            key = str(raw_key).strip().lower()
+        if raw_val is None:
+            val = ""
+        elif isinstance(raw_val, bytes):
+            val = raw_val.decode("utf-8", errors="ignore").strip().lower()
+        else:
+            val = str(raw_val).strip().lower()
+        decoded[key] = val
+    return decoded
+
+
+def _is_astrolink_mdns_service(name: str, info) -> bool:
+    """Returns True only if the mDNS service matches AstroLink naming and TXT identity."""
+    if not isinstance(name, str) or not name.lower().startswith(MDNS_SERVICE_NAME_PREFIX):
+        return False
+    if info is None:
+        return False
+
+    props = _decode_mdns_properties(getattr(info, "properties", None))
+    if "app" in props:
+        return props["app"] == ASTROLINK_APP_ID
+
+    # Backwards-compatibility fallback when TXT property `app` is omitted
+    server = (getattr(info, "server", "") or "").strip().lower()
+    if server and not server.endswith("."):
+        server = f"{server}."
+    return server == MDNS_SERVER_HOSTNAME
+
+
+def verify_astrolink_server(server_url: str, timeout: float = 2.0) -> bool:
+    """Verifies that server_url responds to GET /api/health with AstroLink identity fields."""
+    parsed = urllib.parse.urlparse(server_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+
+    health_url = f"{server_url.rstrip('/')}/api/health"
+    req = urllib.request.Request(health_url, method="GET")
+    req.add_header("Accept", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
+            if resp.status != 200:
+                return False
+            payload = json.loads(resp.read().decode("utf-8"))
+            return (
+                isinstance(payload, dict)
+                and payload.get("status") == "ok"
+                and payload.get("app") == ASTROLINK_APP_ID
+            )
+    except Exception as err:
+        logger.debug("Health verification failed for %s: %s", server_url, err)
+        return False
+
+
+def discover_server_via_mdns(timeout: float = 2.0) -> Optional[str]:
+    """Discovers and verifies an AstroLink server via mDNS or verified localhost fallback."""
+    candidate_urls: list[str] = []
+    lock = threading.Lock()
+
     try:
         from zeroconf import ServiceBrowser, Zeroconf
 
         logger.info("Scanning local Wi-Fi network for AstroLink Station via mDNS...")
         zc = Zeroconf()
-        found_url = []
 
         class Listener:
             def add_service(self, zc, type_, name):
                 info = zc.get_service_info(type_, name)
-                if info and info.addresses:
-                    ip = socket.inet_ntoa(info.addresses[0])
-                    port = info.port
-                    found_url.append(f"http://{ip}:{port}")
+                if not _is_astrolink_mdns_service(name, info):
+                    logger.debug("Ignoring non-AstroLink mDNS service: %s", name)
+                    return
+                if not info or not getattr(info, "addresses", None):
+                    return
+                ipv4_addrs = [addr for addr in info.addresses if len(addr) == 4]
+                if not ipv4_addrs:
+                    return
+                ip = socket.inet_ntoa(ipv4_addrs[0])
+                port = info.port
+                url = f"http://{ip}:{port}"
+                with lock:
+                    if url not in candidate_urls:
+                        candidate_urls.append(url)
 
             def update_service(self, zc, type_, name):
                 pass
@@ -81,23 +176,35 @@ def discover_server_via_mdns() -> Optional[str]:
             def remove_service(self, zc, type_, name):
                 pass
 
-        browser = ServiceBrowser(zc, "_http._tcp.local.", Listener())
-        time.sleep(2.0)
-        zc.close()
-
-        if found_url:
-            return found_url[0]
+        try:
+            ServiceBrowser(zc, MDNS_SERVICE_TYPE, Listener())
+            time.sleep(timeout)
+        finally:
+            zc.close()
     except Exception as e:
         logger.debug("mDNS discovery error: %s", e)
 
-    # Fallback to local machine
-    try:
-        req = urllib.request.Request("http://127.0.0.1:8080/api/license")
-        with urllib.request.urlopen(req, timeout=1.0) as resp:
-            if resp.status == 200:
-                return "http://127.0.0.1:8080"
-    except Exception:
-        pass
+    verified_urls: list[str] = []
+    for url in candidate_urls:
+        if verify_astrolink_server(url):
+            verified_urls.append(url)
+        else:
+            logger.warning("Ignoring unverified mDNS candidate %s (failed /api/health identity check).", url)
+
+    if len(verified_urls) == 1:
+        return verified_urls[0]
+
+    if len(verified_urls) > 1:
+        logger.error("Multiple verified AstroLink servers found on the network:")
+        for url in verified_urls:
+            logger.error("  - %s", url)
+        logger.error("Please re-run with --server <URL> to select one explicitly.")
+        raise MultipleServersFoundError(verified_urls)
+
+    # Verified fallback to local machine
+    local_url = "http://127.0.0.1:8080"
+    if verify_astrolink_server(local_url, timeout=1.0):
+        return local_url
 
     return None
 
@@ -231,7 +338,11 @@ def main():
         "--server",
         type=str,
         default=None,
-        help="AstroLink Server URL (e.g. https://your-station.onrender.com or http://192.168.1.50:8080).",
+        help=(
+            "Explicit AstroLink Server URL (e.g. https://your-station.onrender.com or "
+            "http://192.168.1.50:8080). Required when multiple servers are on the network "
+            "or when connecting to older AstroLink servers without mDNS/health identity fields."
+        ),
     )
     parser.add_argument(
         "--pair",
@@ -261,12 +372,20 @@ def main():
     # 1. Resolve Server URL
     server_url = args.server
     if not server_url:
-        server_url = discover_server_via_mdns()
+        try:
+            server_url = discover_server_via_mdns()
+        except MultipleServersFoundError as err:
+            logger.error("%s", err)
+            sys.exit(1)
+
         if not server_url:
-            server_url = "http://localhost:8080"
-            logger.info("Defaulting to local server: %s", server_url)
-        else:
-            logger.info("Auto-discovered AstroLink Server at: %s", server_url)
+            logger.error(
+                "No verified AstroLink server found via mDNS or localhost. "
+                "Start AstroLink or pass --server <URL> explicitly."
+            )
+            sys.exit(1)
+
+        logger.info("Auto-discovered verified AstroLink Server at: %s", server_url)
     else:
         logger.info("Using configured server: %s", server_url)
 
