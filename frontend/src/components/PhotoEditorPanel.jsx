@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Cpu,
   Crop,
@@ -153,18 +153,53 @@ export default function PhotoEditorPanel({
   const [editorMode, setEditorMode] = useState('simple'); // 'simple' | 'advanced'
   const [curveChannel, setCurveChannel] = useState('rgb'); // 'rgb' | 'r' | 'g' | 'b'
   const [dragPtIdx, setDragPtIdx] = useState(null);
-  const [overrides, setOverrides] = useState({});
+  const [overrideState, setOverrideState] = useState({ base: renderSettings, patch: {} });
   const debounceRef = useRef(null);
+  const pendingPatchRef = useRef({});
   const curveSvgRef = useRef(null);
+
+  const overrides = overrideState.base === renderSettings ? overrideState.patch : {};
+
+  const clearOverrides = () => {
+    setOverrideState({ base: renderSettings, patch: {} });
+  };
+
+  const cancelPendingPatch = () => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    pendingPatchRef.current = {};
+  };
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      pendingPatchRef.current = {};
+    };
+  }, []);
 
   const localCfg = { ...DEFAULTS, ...(renderSettings || {}), ...overrides };
 
   const commitPatch = (patch, immediate = false) => {
-    setOverrides((prev) => ({ ...prev, ...patch }));
-    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setOverrideState((prev) => ({
+      base: renderSettings,
+      patch: { ...(prev.base === renderSettings ? prev.patch : {}), ...patch },
+    }));
+    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch };
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
 
     const dispatch = () => {
-      Promise.resolve(onUpdateSettings(patch));
+      const merged = pendingPatchRef.current;
+      pendingPatchRef.current = {};
+      debounceRef.current = null;
+      Promise.resolve(onUpdateSettings(merged));
     };
 
     if (immediate) {
@@ -309,7 +344,8 @@ export default function PhotoEditorPanel({
               disabled={!canUndo}
               onClick={() => {
                 soundEngine.playClick();
-                setOverrides({});
+                cancelPendingPatch();
+                clearOverrides();
                 if (onUndo) onUndo();
               }}
               className="p-1.5 rounded-lg hover:bg-white/10 opacity-75 disabled:opacity-25"
@@ -323,7 +359,8 @@ export default function PhotoEditorPanel({
               disabled={!canRedo}
               onClick={() => {
                 soundEngine.playClick();
-                setOverrides({});
+                cancelPendingPatch();
+                clearOverrides();
                 if (onRedo) onRedo();
               }}
               className="p-1.5 rounded-lg hover:bg-white/10 opacity-75 disabled:opacity-25"
@@ -336,8 +373,8 @@ export default function PhotoEditorPanel({
               type="button"
               onClick={() => {
                 soundEngine.playClick();
-                if (debounceRef.current) clearTimeout(debounceRef.current);
-                setOverrides({});
+                cancelPendingPatch();
+                clearOverrides();
                 onUpdateSettings(DEFAULTS);
               }}
               className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
@@ -389,7 +426,8 @@ export default function PhotoEditorPanel({
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              setOverrides({});
+              cancelPendingPatch();
+              clearOverrides();
               if (onAutoEnhance) onAutoEnhance();
             }}
             className="h-8 px-3 rounded-lg bg-[#E5A93C] text-black font-semibold text-[11px] flex items-center gap-1 hover:bg-[#efc064]"

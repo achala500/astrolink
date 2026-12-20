@@ -34,6 +34,7 @@ export default function Viewport({
   onClearStarPsf,
   referencePreviewUrl,
   onRequestReferencePreview,
+  hasStudioNotice = false,
 }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
@@ -41,6 +42,7 @@ export default function Viewport({
   const refImageRef = useRef(null);
   const fileInputRef = useRef(null);
   const loupeCanvasRef = useRef(null);
+  const renderCanvasRef = useRef(() => {});
 
   // Transform state for pan & zoom
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -99,14 +101,21 @@ export default function Viewport({
   useEffect(() => {
     if (!referencePreviewUrl) {
       refImageRef.current = null;
-      return;
+      renderCanvasRef.current();
+      return undefined;
     }
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (cancelled) return;
       refImageRef.current = img;
+      renderCanvasRef.current();
     };
     img.src = referencePreviewUrl;
+    return () => {
+      cancelled = true;
+    };
   }, [referencePreviewUrl]);
 
   const renderStarFieldPlaceholder = useCallback((ctx, w, h, crimson) => {
@@ -270,26 +279,35 @@ export default function Viewport({
   }, [transform, targetPoint, showLoupe, isCrimson, effectiveSplit, splitPct, showTiltGrid, zoneFwhm, renderStarFieldPlaceholder, renderReticle, renderLoupe]);
 
   useEffect(() => {
+    renderCanvasRef.current = renderCanvas;
+  }, [renderCanvas]);
+
+  useEffect(() => {
     if (!previewUrl) {
       imageRef.current = null;
       hasInitiallyFittedRef.current = false;
-      renderCanvas();
-      return;
+      renderCanvasRef.current();
+      return undefined;
     }
 
+    let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (cancelled) return;
       imageRef.current = img;
       if (!hasInitiallyFittedRef.current) {
         hasInitiallyFittedRef.current = true;
         fitToScreen(img);
       } else {
-        renderCanvas();
+        renderCanvasRef.current();
       }
     };
     img.src = previewUrl;
-  }, [previewUrl, fitToScreen, renderCanvas]);
+    return () => {
+      cancelled = true;
+    };
+  }, [previewUrl, fitToScreen]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -298,36 +316,44 @@ export default function Viewport({
       if (!container || !canvas) return;
       canvas.width = container.clientWidth;
       canvas.height = container.clientHeight;
-      if (imageRef.current) {
+      if (imageRef.current && !hasInitiallyFittedRef.current) {
+        hasInitiallyFittedRef.current = true;
         fitToScreen(imageRef.current);
       } else {
-        renderCanvas();
+        renderCanvasRef.current();
       }
     };
     handleResize();
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [renderCanvas, fitToScreen]);
+  }, [fitToScreen]);
 
   useEffect(() => {
     renderCanvas();
   }, [renderCanvas]);
 
-  const handleWheel = (e) => {
-    e.preventDefault();
+  useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return undefined;
 
-    const rect = canvas.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
+    const handleWheel = (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      const zoomFactor = e.deltaY < 0 ? 1.16 : 0.86;
 
-    const zoomFactor = e.deltaY < 0 ? 1.16 : 0.86;
-    const newScale = Math.max(0.1, Math.min(transform.scale * zoomFactor, 32));
-    const newX = mouseX - (mouseX - transform.x) * (newScale / transform.scale);
-    const newY = mouseY - (mouseY - transform.y) * (newScale / transform.scale);
-    setTransform({ scale: newScale, x: newX, y: newY });
-  };
+      setTransform((prev) => {
+        const newScale = Math.max(0.1, Math.min(prev.scale * zoomFactor, 32));
+        const newX = mouseX - (mouseX - prev.x) * (newScale / prev.scale);
+        const newY = mouseY - (mouseY - prev.y) * (newScale / prev.scale);
+        return { scale: newScale, x: newX, y: newY };
+      });
+    };
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const handleMouseDown = (e) => {
     if (e.button !== 0) return;
@@ -517,7 +543,6 @@ export default function Viewport({
 
       <canvas
         ref={canvasRef}
-        onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -624,33 +649,40 @@ export default function Viewport({
         </div>
       )}
 
-      {/* Upload Progress Banner */}
-      {uploadStatus && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full border instrument-panel flex items-center gap-3 text-xs">
-          {uploadStatus.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
-          ) : (
-            <Loader2 className="w-4 h-4 text-[#E5A93C] animate-spin" />
+      {/* Top-Center Stacked Banners (Upload Progress & Split-Wipe Bar) */}
+      {(uploadStatus || (effectiveSplit && stackCount >= 1)) && (
+        <div
+          className={`absolute left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 pointer-events-none max-w-[calc(100vw-2rem)] transition-[top] duration-200 ${
+            hasStudioNotice ? 'top-32' : 'top-20'
+          }`}
+        >
+          {uploadStatus && (
+            <div className="pointer-events-auto px-4 py-2 rounded-full border instrument-panel flex items-center gap-3 text-xs">
+              {uploadStatus.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
+              ) : (
+                <Loader2 className="w-4 h-4 text-[#E5A93C] animate-spin" />
+              )}
+              <span className="font-instrument">{uploadStatus.text}</span>
+              <span className="font-instrument font-semibold text-[#E5A93C]">{uploadStatus.progress}%</span>
+            </div>
           )}
-          <span className="font-instrument">{uploadStatus.text}</span>
-          <span className="font-instrument font-semibold text-[#E5A93C]">{uploadStatus.progress}%</span>
-        </div>
-      )}
 
-      {/* Split-Wipe Divider Slider Bar when active */}
-      {effectiveSplit && stackCount >= 1 && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full instrument-panel flex items-center gap-3 text-[11px] font-instrument">
-          <span className="opacity-65">SUB #1</span>
-          <input
-            id="viewport-split-slider"
-            type="range"
-            min="5"
-            max="95"
-            value={splitPct}
-            onChange={(e) => setSplitPct(Number(e.target.value))}
-            className="precision-slider w-32"
-          />
-          <span className={isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}>MASTER ({stackCount})</span>
+          {effectiveSplit && stackCount >= 1 && (
+            <div className="pointer-events-auto px-4 py-2 rounded-full instrument-panel flex items-center gap-3 text-[11px] font-instrument">
+              <span className="opacity-65">SUB #1</span>
+              <input
+                id="viewport-split-slider"
+                type="range"
+                min="5"
+                max="95"
+                value={splitPct}
+                onChange={(e) => setSplitPct(Number(e.target.value))}
+                className="precision-slider w-32"
+              />
+              <span className={isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}>MASTER ({stackCount})</span>
+            </div>
+          )}
         </div>
       )}
 

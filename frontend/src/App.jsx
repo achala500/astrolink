@@ -108,10 +108,26 @@ export default function App() {
   const reconnectAttemptRef = useRef(0);
   const prevStackCountRef = useRef(0);
   const wakeLockRef = useRef(null);
+  const noticeTimeoutRef = useRef(null);
 
   const showNotice = useCallback((msg) => {
+    if (noticeTimeoutRef.current) {
+      clearTimeout(noticeTimeoutRef.current);
+    }
     setStudioNotice(msg);
-    setTimeout(() => setStudioNotice(null), 3500);
+    noticeTimeoutRef.current = setTimeout(() => {
+      setStudioNotice(null);
+      noticeTimeoutRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimeoutRef.current) {
+        clearTimeout(noticeTimeoutRef.current);
+        noticeTimeoutRef.current = null;
+      }
+    };
   }, []);
 
   // Resolve WebSocket URL from either customBackendUrl or window.location

@@ -227,6 +227,7 @@ export default function ObservatoryStudio({
         onClearStarPsf={onClearStarPsf}
         referencePreviewUrl={referencePreviewUrl}
         onRequestReferencePreview={onRequestReferencePreview}
+        hasStudioNotice={Boolean(studioNotice)}
       />
 
       {/* Collapsible Plain-Language & Pro Photo Editor */}
