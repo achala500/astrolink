@@ -32,9 +32,9 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.txt bandit pip-audit
 
-      - name: Run Bandit Cybersecurity Scanner (High & Medium Severity)
+      - name: Run Bandit Cybersecurity Scanner (All Severities)
         run: |
-          bandit -r backend/app -ll -ii -f screen
+          python -m bandit -r backend/app astrolink_camera_agent.py desktop_launcher.py .github/scripts/triage_feedback.py -f screen
 
       - name: Run Dependency CVE / Exploit Vulnerability Audit
         run: |
@@ -55,12 +55,12 @@ jobs:
       - name: Install Frontend Dependencies
         working-directory: ./frontend
         run: |
-          npm ci --ignore-scripts || npm install
+          npm ci --ignore-scripts
 
       - name: Run npm Audit
         working-directory: ./frontend
         run: |
-          npm audit --audit-level=critical
+          npm audit --omit=dev --audit-level=high
 
   jules-security-issue-on-failure:
     name: Report Security Vulnerabilities to Jules

@@ -30,6 +30,7 @@ import subprocess  # nosec B404
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Optional
@@ -56,6 +57,14 @@ SUPPORTED_EXTENSIONS = {
     ".png",
     ".webp",
 }
+
+
+def _validate_http_url(url: str) -> str:
+    """Ensures outgoing requests only target explicit http/https endpoints."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid AstroLink server URL (expected http or https): {url}")
+    return url
 
 
 def discover_server_via_mdns() -> Optional[str]:
@@ -90,21 +99,21 @@ def discover_server_via_mdns() -> Optional[str]:
     except Exception as e:
         logger.debug("mDNS discovery error: %s", e)
 
-    # Fallback to local machine
+    # Fallback to local machine (hardcoded HTTP loopback health probe)
     try:
         req = urllib.request.Request("http://127.0.0.1:8080/api/license")
-        with urllib.request.urlopen(req, timeout=1.0) as resp:
+        with urllib.request.urlopen(req, timeout=1.0) as resp:  # nosec B310
             if resp.status == 200:
                 return "http://127.0.0.1:8080"
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("Local AstroLink server probe failed: %s", e)
 
     return None
 
 
 def upload_sub_exposure(server_url: str, file_path: Path, pair_code: Optional[str] = None) -> bool:
     """Uploads a raw sub-exposure to the AstroLink server via multipart POST."""
-    endpoint = f"{server_url.rstrip('/')}/api/upload"
+    endpoint = _validate_http_url(f"{server_url.rstrip('/')}/api/upload")
     if pair_code:
         endpoint = f"{endpoint}?pair_code={pair_code}"
     boundary = "----AstroLinkBoundary" + str(int(time.time() * 1000))
@@ -123,7 +132,8 @@ def upload_sub_exposure(server_url: str, file_path: Path, pair_code: Optional[st
         req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
         req.add_header("User-Agent", "AstroLink-Camera-Node/3.0")
 
-        with urllib.request.urlopen(req, timeout=30.0) as response:
+        # Endpoint URL scheme is validated above as http/https via _validate_http_url.
+        with urllib.request.urlopen(req, timeout=30.0) as response:  # nosec B310
             if response.status in (200, 201):
                 logger.info("Successfully ingested [%s] (%d KB) -> Live Stacking Active", filename, len(file_bytes) // 1024)
                 return True
@@ -142,7 +152,7 @@ def register_pair_code(server_url: str, pair_code: str) -> None:
     """Registers this camera bridge node against an active cloud/station pairing code."""
     import json
 
-    endpoint = f"{server_url.rstrip('/')}/api/pair/join"
+    endpoint = _validate_http_url(f"{server_url.rstrip('/')}/api/pair/join")
     payload = json.dumps({
         "code": pair_code,
         "deviceName": f"{socket.gethostname()} USB Bridge",
@@ -151,7 +161,8 @@ def register_pair_code(server_url: str, pair_code: str) -> None:
     req = urllib.request.Request(endpoint, data=payload, method="POST")
     req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=10.0) as resp:
+        # Endpoint URL scheme is validated above as http/https via _validate_http_url.
+        with urllib.request.urlopen(req, timeout=10.0) as resp:  # nosec B310
             if resp.status == 200:
                 logger.info("Paired cleanly to AstroLink session code %s", pair_code.upper())
     except Exception as err:

@@ -43,21 +43,24 @@ Before proposing or merging any change, Jules **must execute and pass** every st
 # 1. Python Rigorous Stress Suite (25 Tests)
 python -m pytest backend/ -v
 
-# 2. Python Cybersecurity Scan (Bandit AST Scanner)
-python -m bandit -r backend/app/
+# 2. Python Cybersecurity Scan (Bandit AST Scanner — All Severities)
+python -m bandit -r backend/app astrolink_camera_agent.py desktop_launcher.py .github/scripts/triage_feedback.py -f screen
 
 # 3. Python Dependency Audit
-python -m pip_audit
+pip-audit --desc on
 
-# 4. Frontend Code Quality & React Rules of Hooks
+# 4. Frontend Strict Dependency Install
 cd frontend
+npm ci --ignore-scripts
+
+# 5. Frontend Code Quality & React Rules of Hooks
 npm run lint
 
-# 5. Frontend Production Bundle Build
+# 6. Frontend Production Bundle Build
 npm run build
 
-# 6. Frontend Production Dependency Security Audit
-npm audit --omit=dev
+# 7. Frontend Production Dependency Security Audit
+npm audit --omit=dev --audit-level=high
 ```
 
 ---
@@ -83,4 +86,4 @@ flowchart TD
 
 1. **Subprocess Sanitization**: All CLI invocations of `gphoto2` must be explicitly defined arguments with no shell execution (`shell=False`, `# nosec B404/B603`).
 2. **File Ingestion Sanitization**: Universal file uploads (`/api/upload`) must validate file extension, magic headers, and prevent path traversal attacks.
-3. **Bandit Clean Guarantee**: Backend codebase must retain **0 high, 0 medium, and 0 low severity issues**.
+3. **Bandit Clean Guarantee**: All shipped Python code (`backend/app`, `astrolink_camera_agent.py`, `desktop_launcher.py`, and `.github/scripts/triage_feedback.py`) must retain **0 high, 0 medium, and 0 low severity issues**.
