@@ -9,7 +9,7 @@ rotation/crop) on float32/uint8 astronomical images.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import Any
 
 import cv2
 import numpy as np
@@ -181,7 +181,7 @@ def _sanitize_curve_points(points: Any) -> np.ndarray:
     if not isinstance(points, list) or len(points) < 2:
         return default
 
-    cleaned: List[List[float]] = []
+    cleaned: list[list[float]] = []
     for pt in points:
         if isinstance(pt, (list, tuple)) and len(pt) >= 2:
             try:
@@ -196,7 +196,7 @@ def _sanitize_curve_points(points: Any) -> np.ndarray:
 
     cleaned.sort(key=lambda pair: pair[0])
     # Ensure strictly increasing x coordinates
-    deduped: List[List[float]] = []
+    deduped: list[list[float]] = []
     for x, y in cleaned:
         if not deduped:
             deduped.append([x, y])
@@ -255,7 +255,7 @@ def _apply_palette_mix(rgb: np.ndarray, palette: str) -> np.ndarray:
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
-def apply_photographic_grading(rgb_u8: np.ndarray, settings: Dict[str, Any]) -> np.ndarray:
+def apply_photographic_grading(rgb_u8: np.ndarray, settings: dict[str, Any]) -> np.ndarray:
     """Applies non-destructive photographic tonal, color, spline curve, and geometric grading."""
     work = rgb_u8.astype(np.float32) / 255.0
 
@@ -363,7 +363,7 @@ def apply_photographic_grading(rgb_u8: np.ndarray, settings: Dict[str, Any]) -> 
     return (np.clip(work, 0.0, 1.0) * 255.0).astype(np.uint8)
 
 
-def compute_auto_enhance_recipe(linear_img: np.ndarray) -> Dict[str, Any]:
+def compute_auto_enhance_recipe(linear_img: np.ndarray) -> dict[str, Any]:
     """Computes an empirical non-destructive grading recipe from real pixel statistics."""
     img = np.clip(linear_img.astype(np.float32, copy=False), 0.0, 1.0)
     if img.ndim == 3 and img.shape[2] >= 3:

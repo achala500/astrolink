@@ -18,7 +18,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from collections.abc import Callable
 
 logger = logging.getLogger("astrolink.tether")
 
@@ -42,9 +42,9 @@ class GPhotoTetherDaemon:
 
     def __init__(
         self,
-        ingest_queue: Optional[queue.Queue[CapturedFrame]] = None,
-        on_frame_callback: Optional[Callable[[CapturedFrame], None]] = None,
-        watch_dir: Optional[Path] = None,
+        ingest_queue: queue.Queue[CapturedFrame] | None = None,
+        on_frame_callback: Callable[[CapturedFrame], None] | None = None,
+        watch_dir: Path | None = None,
         simulate: bool = False,
     ):
         """Initializes the tethering daemon.
@@ -63,10 +63,10 @@ class GPhotoTetherDaemon:
         self.watch_dir = Path(watch_dir or self._temp_dir)
         self.watch_dir.mkdir(parents=True, exist_ok=True)
 
-        self._process: Optional[subprocess.Popen] = None
-        self._thread: Optional[threading.Thread] = None
+        self._process: subprocess.Popen | None = None
+        self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
-        self._hook_script_path: Optional[Path] = None
+        self._hook_script_path: Path | None = None
         self._is_running = False
 
     @property

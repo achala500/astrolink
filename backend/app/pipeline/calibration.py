@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import sys
 import threading
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -24,23 +24,23 @@ class CalibrationBank:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        self._means: Dict[str, Optional[np.ndarray]] = {
+        self._means: dict[str, np.ndarray | None] = {
             "dark": None,
             "flat": None,
             "bias": None,
         }
-        self._counts: Dict[str, int] = {
+        self._counts: dict[str, int] = {
             "dark": 0,
             "flat": 0,
             "bias": 0,
         }
-        self._shapes: Dict[str, Optional[Tuple[int, ...]]] = {
+        self._shapes: dict[str, tuple[int, ...] | None] = {
             "dark": None,
             "flat": None,
             "bias": None,
         }
 
-    def add_frame(self, frame_type: str, frame: np.ndarray) -> Dict[str, Any]:
+    def add_frame(self, frame_type: str, frame: np.ndarray) -> dict[str, Any]:
         """Accumulates a calibration sub-exposure into the master mean for frame_type."""
         ftype = str(frame_type).strip().lower()
         if ftype not in VALID_CAL_TYPES:
@@ -60,7 +60,7 @@ class CalibrationBank:
 
             return self.get_status()
 
-    def clear(self, frame_type: str = "all") -> Dict[str, Any]:
+    def clear(self, frame_type: str = "all") -> dict[str, Any]:
         """Clears a specific calibration master or all masters."""
         ftype = str(frame_type).strip().lower()
         with self._lock:
@@ -118,7 +118,7 @@ class CalibrationBank:
                     total_bytes += arr.nbytes
             return float(total_bytes) / (1024.0 * 1024.0)
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Returns telemetry summary of loaded calibration masters."""
         with self._lock:
             return {

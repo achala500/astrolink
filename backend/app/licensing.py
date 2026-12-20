@@ -15,7 +15,7 @@ import os
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -42,12 +42,12 @@ class LicenseStatus:
     is_valid: bool
     licensee: str
     tier: str  # "lifetime", "field_pro", "community_trial", etc.
-    max_frames: Optional[int]  # None = Unlimited; int = session limit
-    signature: Optional[str] = None
-    issued_at: Optional[str] = None
-    error: Optional[str] = None
+    max_frames: int | None  # None = Unlimited; int = session limit
+    signature: str | None = None
+    issued_at: str | None = None
+    error: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Serializes license status for API responses."""
         return {
             "isValid": self.is_valid,
@@ -205,8 +205,8 @@ def verify_license_key(license_key_str: str) -> LicenseStatus:
 def mint_license(
     licensee: str,
     tier: str = "lifetime",
-    issued_at: Optional[str] = None,
-    private_key_hex: Optional[str] = None,
+    issued_at: str | None = None,
+    private_key_hex: str | None = None,
 ) -> str:
     """Mints a cryptographically signed AstroLink license key using Ed25519.
 
@@ -232,7 +232,7 @@ def mint_license(
     signature = private_key.sign(message)
     sig_b64 = base64.b64encode(signature).decode("ascii")
 
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "licensee": licensee,
         "tier": tier,
         "signature": sig_b64,
@@ -247,7 +247,7 @@ def mint_license(
 class LicenseManager:
     """Manages offline license state, persistent storage, and stacking limits."""
 
-    def __init__(self, key_path: Optional[Path] = None):
+    def __init__(self, key_path: Path | None = None):
         self._key_path = key_path or self._resolve_default_key_path()
         self._current_status: LicenseStatus = self._load_initial_license()
 
@@ -298,7 +298,7 @@ class LicenseManager:
         """Returns True if a valid cryptographic license is active."""
         return self._current_status.is_valid
 
-    def get_max_frames(self) -> Optional[int]:
+    def get_max_frames(self) -> int | None:
         """Returns max frames allowed per session (None = Unlimited, 10 = Trial)."""
         return self._current_status.max_frames
 

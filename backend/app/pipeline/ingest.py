@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import logging
 from pathlib import Path
-from typing import Union
 
 import cv2
 import numpy as np
@@ -89,7 +88,7 @@ def _detect_format_from_bytes(data: bytes) -> str:
     return "unknown"
 
 
-def _load_fits(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
+def _load_fits(data_or_path: bytes | str | Path) -> np.ndarray:
     """Loads FITS astronomical file, flips vertically (np.flipud), and expands to RGB."""
     try:
         from astropy.io import fits
@@ -123,7 +122,7 @@ def _load_fits(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
     return _ensure_3_channel_rgb(norm_f32)
 
 
-def _load_raw(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
+def _load_raw(data_or_path: bytes | str | Path) -> np.ndarray:
     """Loads camera RAW (CR2, CR3, NEF, ARW, RAF, DNG) via rawpy."""
     try:
         import rawpy
@@ -168,7 +167,7 @@ def _load_raw(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
     return _ensure_3_channel_rgb(f32)
 
 
-def _load_tiff(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
+def _load_tiff(data_or_path: bytes | str | Path) -> np.ndarray:
     """Loads TIFF file via tifffile, normalizing based on bit depth to float32."""
     try:
         import tifffile
@@ -185,7 +184,7 @@ def _load_tiff(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
     return _ensure_3_channel_rgb(norm_f32)
 
 
-def _load_opencv(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
+def _load_opencv(data_or_path: bytes | str | Path) -> np.ndarray:
     """Loads standard images (JPEG, PNG, WebP) via OpenCV and converts to RGB float32."""
     if isinstance(data_or_path, (str, Path)):
         decoded = cv2.imread(str(data_or_path), cv2.IMREAD_UNCHANGED)
@@ -213,7 +212,7 @@ def _load_opencv(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
     return _ensure_3_channel_rgb(norm_f32)
 
 
-def load_universal_frame(file_bytes_or_path: Union[bytes, str, Path]) -> np.ndarray:
+def load_universal_frame(file_bytes_or_path: bytes | str | Path) -> np.ndarray:
     """Universal sub-exposure loader.
 
     Converts FITS, camera RAWs, Linear DNGs, TIFFs, JPEGs, PNGs, and WebPs

@@ -33,7 +33,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import cv2
 import numpy as np
@@ -94,7 +94,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 logger = logging.getLogger("astrolink.server")
 
 
-DEFAULT_RENDER_SETTINGS: Dict[str, Any] = {
+DEFAULT_RENDER_SETTINGS: dict[str, Any] = {
     "clearCityGlow": True,
     "gradientOrder": 2,
     "neuralDenoise": True,
@@ -147,7 +147,7 @@ class PairingManager:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        self.sessions: Dict[str, Dict[str, Any]] = {}
+        self.sessions: dict[str, dict[str, Any]] = {}
 
     def _prune_expired(self) -> None:
         now = time.time()
@@ -155,7 +155,7 @@ class PairingManager:
         for k in expired:
             self.sessions.pop(k, None)
 
-    def create_code(self, target_name: Optional[str] = None) -> Dict[str, Any]:
+    def create_code(self, target_name: str | None = None) -> dict[str, Any]:
         with self._lock:
             self._prune_expired()
             code = "".join(secrets.choice(_PAIR_ALPHABET) for _ in range(6))
@@ -167,7 +167,7 @@ class PairingManager:
             }
             return dict(self.sessions[code])
 
-    def join_code(self, code: str, device_name: str, device_kind: str = "phone") -> Dict[str, Any]:
+    def join_code(self, code: str, device_name: str, device_kind: str = "phone") -> dict[str, Any]:
         clean = str(code or "").strip().upper()
         with self._lock:
             self._prune_expired()
@@ -189,7 +189,7 @@ class PairingManager:
                 })
             return dict(entry)
 
-    def record_upload(self, code: Optional[str], device_name: str) -> None:
+    def record_upload(self, code: str | None, device_name: str) -> None:
         if not code:
             return
         clean = str(code).strip().upper()
@@ -200,14 +200,14 @@ class PairingManager:
                     dev["lastSeen"] = time.time()
                     dev["framesSent"] = int(dev.get("framesSent", 0)) + 1
 
-    def get_status(self, code: Optional[str] = None) -> Dict[str, Any]:
+    def get_status(self, code: str | None = None) -> dict[str, Any]:
         with self._lock:
             self._prune_expired()
             if code:
                 clean = str(code).strip().upper()
                 return dict(self.sessions.get(clean) or {"code": clean, "devices": [], "valid": False})
             latest = list(self.sessions.values())[-1] if self.sessions else None
-            all_devices: List[Dict[str, Any]] = []
+            all_devices: list[dict[str, Any]] = []
             for s in self.sessions.values():
                 for d in s["devices"]:
                     all_devices.append({**d, "code": s["code"]})
@@ -229,7 +229,7 @@ class ConnectionManager:
     """Manages active WebSocket client connections for real-time field telemetry."""
 
     def __init__(self) -> None:
-        self.active_connections: List[WebSocket] = []
+        self.active_connections: list[WebSocket] = []
 
     async def connect(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -241,7 +241,7 @@ class ConnectionManager:
             self.active_connections.remove(websocket)
             logger.info("WebSocket client disconnected. Total clients: %d", len(self.active_connections))
 
-    async def broadcast_json(self, data: Dict[str, Any]) -> None:
+    async def broadcast_json(self, data: dict[str, Any]) -> None:
         """Broadcasts a JSON message to all active WebSocket clients."""
         for connection in list(self.active_connections):
             try:
@@ -261,10 +261,10 @@ class ConnectionManager:
 
 
 ws_manager = ConnectionManager()
-main_event_loop: Optional[asyncio.AbstractEventLoop] = None
+main_event_loop: asyncio.AbstractEventLoop | None = None
 
 
-def _compute_rgb_histogram(rgb_u8: np.ndarray, bins: int = 64) -> Dict[str, List[int]]:
+def _compute_rgb_histogram(rgb_u8: np.ndarray, bins: int = 64) -> dict[str, list[int]]:
     """Computes a 64-bin normalized RGB histogram (0..100) for UI display."""
     if rgb_u8.ndim == 2:
         hist = cv2.calcHist([rgb_u8], [0], None, [bins], [0, 256]).ravel()
@@ -289,7 +289,7 @@ def _compute_rgb_histogram(rgb_u8: np.ndarray, bins: int = 64) -> Dict[str, List
     return res
 
 
-def _encode_webp_rgb(img_rgb_u8: np.ndarray, quality: int = 88) -> Tuple[Optional[bytes], Optional[str]]:
+def _encode_webp_rgb(img_rgb_u8: np.ndarray, quality: int = 88) -> tuple[bytes | None, str | None]:
     """Scales image to max 1080p bounds, converts RGB -> BGR, and encodes WebP."""
     h, w = img_rgb_u8.shape[:2]
     scale = min(1.0, 1920.0 / max(1, w), 1080.0 / max(1, h))
@@ -326,11 +326,11 @@ class AstrophotographySession:
         self.stacker = WelfordStacker(sigma_clip=2.5, min_samples_for_clip=3)
         self.calibration = CalibrationBank()
         self.fwhm_tracker = RollingFWHMTracker(maxlen=5, blur_threshold_ratio=0.25)
-        self.ref_frame: Optional[np.ndarray] = None
-        self.ref_anchor: Optional[ReferenceAnchor] = None
-        self.ref_raw_rgb: Optional[np.ndarray] = None
-        self.baseline_fwhm: Optional[float] = None
-        self.baseline_sigma: Optional[float] = None
+        self.ref_frame: np.ndarray | None = None
+        self.ref_anchor: ReferenceAnchor | None = None
+        self.ref_raw_rgb: np.ndarray | None = None
+        self.baseline_fwhm: float | None = None
+        self.baseline_sigma: float | None = None
 
         self.total_exp_seconds: float = 0.0
         self.last_fwhm: float = 0.0
@@ -338,15 +338,15 @@ class AstrophotographySession:
         self.last_compute_ms: float = 0.0
         self.last_clipped_pixels: int = 0
         self.rejected_frames: int = 0
-        self.last_zone_fwhm: List[List[float]] = [[0.0, 0.0, 0.0] for _ in range(3)]
-        self.last_histogram: Dict[str, List[int]] = {"r": [], "g": [], "b": []}
-        self.last_alert_message: Optional[str] = None
-        self.last_preview_webp_b64: Optional[str] = None
-        self.last_preview_webp_bytes: Optional[bytes] = None
-        self.last_processed_linear: Optional[np.ndarray] = None
-        self.last_frame_name: Optional[str] = None
+        self.last_zone_fwhm: list[list[float]] = [[0.0, 0.0, 0.0] for _ in range(3)]
+        self.last_histogram: dict[str, list[int]] = {"r": [], "g": [], "b": []}
+        self.last_alert_message: str | None = None
+        self.last_preview_webp_b64: str | None = None
+        self.last_preview_webp_bytes: bytes | None = None
+        self.last_processed_linear: np.ndarray | None = None
+        self.last_frame_name: str | None = None
 
-        self.session_metadata: Dict[str, Any] = {
+        self.session_metadata: dict[str, Any] = {
             "objectName": "",
             "raHours": None,
             "decDeg": None,
@@ -355,10 +355,10 @@ class AstrophotographySession:
             "siteLat": None,
             "siteLon": None,
         }
-        self.active_mount: Optional[Dict[str, Any]] = None
+        self.active_mount: dict[str, Any] | None = None
 
-        self.render_settings: Dict[str, Any] = dict(DEFAULT_RENDER_SETTINGS)
-        self.subframe_ledger: List[Dict[str, Any]] = []
+        self.render_settings: dict[str, Any] = dict(DEFAULT_RENDER_SETTINGS)
+        self.subframe_ledger: list[dict[str, Any]] = []
 
     def reset(self) -> None:
         """Resets the live stacker and telemetry while preserving user render settings and calibration bank."""
@@ -385,7 +385,7 @@ class AstrophotographySession:
             self.last_frame_name = None
             self.subframe_ledger = []
 
-    def set_metadata(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+    def set_metadata(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Updates session observing metadata (target, optics, site coordinates)."""
         with self._lock:
             for k in ("objectName", "raHours", "decDeg", "focalLengthMm", "sensorName", "siteLat", "siteLon"):
@@ -393,7 +393,7 @@ class AstrophotographySession:
                     self.session_metadata[k] = patch[k]
             return dict(self.session_metadata)
 
-    def build_telemetry_dict(self) -> Dict[str, Any]:
+    def build_telemetry_dict(self) -> dict[str, Any]:
         """Constructs complete telemetry payload for API and WebSocket."""
         stack_count = self.stacker.total_frames_processed
         snr_gain = round(math.sqrt(max(1, stack_count)), 2)
@@ -452,7 +452,7 @@ class AstrophotographySession:
             asinh_factor=asinh_beta,
         )
 
-    def render_master_preview(self) -> Dict[str, Any]:
+    def render_master_preview(self) -> dict[str, Any]:
         """Non-destructively processes current linear master stack using render_settings."""
         with self._lock:
             if self.stacker.mean is None or self.stacker.total_frames_processed == 0:
@@ -507,7 +507,7 @@ class AstrophotographySession:
                 "telemetry": self.build_telemetry_dict(),
             }
 
-    def auto_enhance(self) -> Dict[str, Any]:
+    def auto_enhance(self) -> dict[str, Any]:
         """Computes empirical grading recipe from real stacked pixels and re-renders."""
         with self._lock:
             if self.stacker.mean is None or self.stacker.total_frames_processed == 0:
@@ -526,7 +526,7 @@ class AstrophotographySession:
                 raise RuntimeError("Failed to encode reference WebP preview.")
             return raw
 
-    def update_render_settings(self, updates: Dict[str, Any]) -> Dict[str, Any]:
+    def update_render_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
         """Updates non-destructive neural/stretch settings and re-renders master preview if frames exist."""
         with self._lock:
             for key in DEFAULT_RENDER_SETTINGS:
@@ -541,7 +541,7 @@ class AstrophotographySession:
                 "telemetry": self.build_telemetry_dict(),
             }
 
-    def _record_ledger(self, entry: Dict[str, Any]) -> None:
+    def _record_ledger(self, entry: dict[str, Any]) -> None:
         self.subframe_ledger.append(entry)
         if len(self.subframe_ledger) > 200:
             self.subframe_ledger = self.subframe_ledger[-200:]
@@ -551,7 +551,7 @@ class AstrophotographySession:
         image_bytes: Any,
         filename: str = "frame.jpg",
         sub_exp_seconds: float = 30.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Ingests sub-exposure through universal loader, calibration, gates, alignment, West-Welford stack, and neural grading."""
         with self._lock:
             t_start = time.perf_counter()
@@ -629,7 +629,7 @@ class AstrophotographySession:
             sat_pixels = int(np.sum(streak_mask))
 
             # 5. Cached Astrometric Star Alignment
-            footprint: Optional[np.ndarray] = None
+            footprint: np.ndarray | None = None
             drift_dx, drift_dy = 0.0, 0.0
             if self.ref_frame is None or self.ref_anchor is None:
                 self.ref_frame = gray.copy()
@@ -736,7 +736,7 @@ session = AstrophotographySession()
 # =====================================================================
 
 
-def _schedule_ws_broadcast(payload: Dict[str, Any], raw_bytes: Optional[bytes]) -> None:
+def _schedule_ws_broadcast(payload: dict[str, Any], raw_bytes: bytes | None) -> None:
     """Thread-safe WebSocket broadcast routing through FastAPI's primary event loop."""
     if main_event_loop is not None and main_event_loop.is_running():
         try:
@@ -945,8 +945,8 @@ async def health_check():
 async def upload_frame(
     file: UploadFile = File(...),
     exposure_seconds: float = Query(30.0, ge=0.05, le=3600.0),
-    pair_code: Optional[str] = Query(None),
-    device_name: Optional[str] = Query(None),
+    pair_code: str | None = Query(None),
+    device_name: str | None = Query(None),
 ):
     """Ingests multipart sub-exposures through universal decoding into West-Welford Stacker."""
     try:
@@ -996,7 +996,7 @@ async def upload_frame(
 
 
 @app.post("/api/reprocess")
-async def reprocess_master_stack(payload: Dict[str, Any]):
+async def reprocess_master_stack(payload: dict[str, Any]):
     """Updates neural/stretch pipeline settings and re-renders master preview non-destructively."""
     try:
         rendered = session.update_render_settings(payload)
@@ -1073,7 +1073,7 @@ async def get_calibration_status():
 
 
 @app.post("/api/calibration/clear")
-async def clear_calibration_frames(payload: Optional[Dict[str, Any]] = None):
+async def clear_calibration_frames(payload: dict[str, Any] | None = None):
     """Clears one or all calibration master frames."""
     frame_type = str((payload or {}).get("frame_type", "all")).lower()
     try:
@@ -1090,7 +1090,7 @@ async def clear_calibration_frames(payload: Optional[Dict[str, Any]] = None):
 
 
 @app.post("/api/session/metadata")
-async def update_session_metadata(payload: Dict[str, Any]):
+async def update_session_metadata(payload: dict[str, Any]):
     """Saves observing target, RA/Dec coordinates, optics focal length, and site location."""
     meta = session.set_metadata(payload)
     telemetry = session.build_telemetry_dict()
@@ -1103,7 +1103,7 @@ async def update_session_metadata(payload: Dict[str, Any]):
 
 
 @app.post("/api/pair/create")
-async def create_pairing_code(payload: Optional[Dict[str, Any]] = None):
+async def create_pairing_code(payload: dict[str, Any] | None = None):
     """Generates a 6-character pairing code for QR mobile phone camera / remote bridge pairing."""
     target_name = str((payload or {}).get("targetName", "")).strip()
     created = pairing_manager.create_code(target_name=target_name or None)
@@ -1111,7 +1111,7 @@ async def create_pairing_code(payload: Optional[Dict[str, Any]] = None):
 
 
 @app.post("/api/pair/join")
-async def join_pairing_code(payload: Dict[str, Any]):
+async def join_pairing_code(payload: dict[str, Any]):
     """Pairs a mobile camera or USB camera bridge node to a session code."""
     code = str(payload.get("code", "")).strip().upper()
     device_name = str(payload.get("deviceName", "Remote Camera")).strip()
@@ -1129,13 +1129,13 @@ async def join_pairing_code(payload: Dict[str, Any]):
 
 
 @app.get("/api/pair/status")
-async def get_pairing_status(code: Optional[str] = Query(None)):
+async def get_pairing_status(code: str | None = Query(None)):
     """Returns active pairing code and connected devices."""
     return pairing_manager.get_status(code=code)
 
 
 @app.post("/api/hardware/probe-network")
-async def probe_network_hardware(payload: Dict[str, Any]):
+async def probe_network_hardware(payload: dict[str, Any]):
     """Probes a real ASCOM Alpaca (:11111) or INDI (:7624) server on the network."""
     host = str(payload.get("host", "127.0.0.1")).strip()
     protocol = str(payload.get("protocol", "alpaca")).strip().lower()
@@ -1152,7 +1152,7 @@ async def probe_network_hardware(payload: Dict[str, Any]):
 
 
 @app.post("/api/hardware/mount/connect")
-async def connect_network_mount(payload: Dict[str, Any]):
+async def connect_network_mount(payload: dict[str, Any]):
     """Connects AstroLink session to a real ASCOM Alpaca telescope mount."""
     host = str(payload.get("host", "")).strip()
     port = int(payload.get("port", 11111))
@@ -1189,7 +1189,7 @@ async def get_connected_mount_status():
 
 
 @app.post("/api/hardware/mount/slew")
-async def slew_connected_mount(payload: Dict[str, Any]):
+async def slew_connected_mount(payload: dict[str, Any]):
     """Commands connected ASCOM Alpaca mount to slew to target RA/Dec coordinates."""
     if not session.active_mount:
         raise HTTPException(status_code=400, detail="No telescope mount connected yet.")
@@ -1359,7 +1359,7 @@ async def websocket_telemetry(websocket: WebSocket):
     try:
         while True:
             text = await websocket.receive_text()
-            cmd_data: Dict[str, Any] = {}
+            cmd_data: dict[str, Any] = {}
             command = text.strip()
 
             try:
@@ -1506,7 +1506,7 @@ async def get_license_status():
 
 
 @app.post("/api/license/activate")
-async def activate_license(payload: Dict[str, Any]):
+async def activate_license(payload: dict[str, Any]):
     """Activates an offline cryptographic license key."""
     key = payload.get("key") or payload.get("license_key") or ""
     if not key:
@@ -1583,7 +1583,7 @@ async def get_camera_status():
 
 
 @app.post("/api/feedback")
-async def submit_feedback(payload: Dict[str, Any]):
+async def submit_feedback(payload: dict[str, Any]):
     """Submits user feedback with optional screenshot attachments for autonomous Jules triage."""
     message = payload.get("message", "").strip()
     if not message:
@@ -1646,7 +1646,7 @@ async def export_feedback_for_jules():
 
 
 @app.post("/api/feedback/track")
-async def track_user_feedback(payload: Dict[str, Any]):
+async def track_user_feedback(payload: dict[str, Any]):
     """Returns status, GitHub issue links, and resolution notes for user-submitted ticket IDs."""
     ids = payload.get("ids", [])
     if not isinstance(ids, list):
@@ -1656,7 +1656,7 @@ async def track_user_feedback(payload: Dict[str, Any]):
 
 
 @app.post("/api/feedback/update")
-async def update_feedback_status(payload: Dict[str, Any]):
+async def update_feedback_status(payload: dict[str, Any]):
     """Updates ticket status (e.g. when Jules triages or closes an issue)."""
     feedback_id = payload.get("id")
     new_status = payload.get("status")
@@ -1683,7 +1683,7 @@ async def clear_resolved_feedback():
     return {"status": "cleared", "count": cleared}
 
 
-def get_frontend_dist_dir() -> Optional[Path]:
+def get_frontend_dist_dir() -> Path | None:
     """Resolves the frontend dist directory in production bundle or dev server."""
     candidates = []
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):

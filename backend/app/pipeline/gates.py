@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Optional, Tuple
+from typing import Any
+from collections.abc import Iterator
 
 import cv2
 import numpy as np
@@ -217,7 +218,7 @@ def _compute_star_metrics(crop: np.ndarray) -> tuple[float, float, float, float,
 def measure_field_fwhm(
     gray: np.ndarray,
     max_stars: int = 40,
-) -> Tuple[float, dict[str, Any]]:
+) -> tuple[float, dict[str, Any]]:
     """Detects isolated stars across the field and measures true stellar PSF FWHM, HFR, and 3x3 zone tilt."""
     if gray.ndim != 2:
         raise ValueError(f"Expected 2D grayscale image, got shape {gray.shape}")
@@ -385,8 +386,8 @@ def compute_subframe_quality(
     eccentricity: float,
     star_count: int,
     ref_star_count: int,
-    baseline_fwhm: Optional[float] = None,
-    baseline_sigma: Optional[float] = None,
+    baseline_fwhm: float | None = None,
+    baseline_sigma: float | None = None,
 ) -> dict[str, Any]:
     """Computes photometric subframe quality score (0..100) and West-Welford weight."""
     arr = gray.astype(np.float32, copy=False)
@@ -438,7 +439,7 @@ class RollingFWHMTracker:
         self.last_alert: bool = False
         self.last_ratio: float = 0.0
 
-    def add_measurement(self, fwhm: float) -> Tuple[bool, float, str]:
+    def add_measurement(self, fwhm: float) -> tuple[bool, float, str]:
         """Adds a new FWHM measurement and checks for blur condition."""
         fwhm_val = float(fwhm)
 

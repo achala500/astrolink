@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import List, Tuple
 
 import cv2
 import numpy as np
@@ -42,12 +41,12 @@ def generate_synthetic_star_field(
     width: int = 512,
     num_stars: int = 70,
     seed: int = 42,
-) -> Tuple[np.ndarray, List[Tuple[float, float, float, float]]]:
+) -> tuple[np.ndarray, list[tuple[float, float, float, float]]]:
     """Generates a ground-truth star field with 2D Gaussian point spread functions."""
     rng = np.random.default_rng(seed)
     field = np.zeros((height, width), dtype=np.float32)
 
-    stars: List[Tuple[float, float, float, float]] = []
+    stars: list[tuple[float, float, float, float]] = []
     margin = 50
     x_coords = rng.uniform(margin, width - margin, num_stars)
     y_coords = rng.uniform(margin, height - margin, num_stars)
@@ -69,7 +68,7 @@ def generate_synthetic_dataset(
     num_frames: int = 5,
     height: int = 512,
     width: int = 512,
-) -> Tuple[List[np.ndarray], List[Tuple[float, float]], List[bool]]:
+) -> tuple[list[np.ndarray], list[tuple[float, float]], list[bool]]:
     """Generates 5 synthetic frames with drift, noise, gradient, and satellite streaks."""
     base_field, _ = generate_synthetic_star_field(height, width, num_stars=80, seed=123)
 
@@ -78,9 +77,9 @@ def generate_synthetic_dataset(
     gradient = 0.05 + 0.02 * x_norm + 0.015 * y_norm + 0.01 * (x_norm**2) + 0.012 * (y_norm**2)
     gradient = gradient.astype(np.float32)
 
-    frames: List[np.ndarray] = []
-    drifts: List[Tuple[float, float]] = []
-    has_satellite: List[bool] = []
+    frames: list[np.ndarray] = []
+    drifts: list[tuple[float, float]] = []
+    has_satellite: list[bool] = []
 
     rng = np.random.default_rng(42)
 
@@ -165,10 +164,10 @@ def run_gates_stage() -> None:
     print(f"      RollingFWHMTracker passed: Alert triggered on 4.2px vs baseline {base:.2f}px (+{tracker.last_ratio*100:.1f}%)")
 
 
-def run_satellites_stage(frames: List[np.ndarray], has_satellite: List[bool]) -> List[np.ndarray]:
+def run_satellites_stage(frames: list[np.ndarray], has_satellite: list[bool]) -> list[np.ndarray]:
     """Detects satellite streaks across sub-exposures."""
     print("[2/6] Testing Satellites Module (detect_satellite_streaks)...")
-    masks: List[np.ndarray] = []
+    masks: list[np.ndarray] = []
 
     for i, (frame, is_sat) in enumerate(zip(frames, has_satellite)):
         mask = detect_satellite_streaks(frame, min_line_length=150, dilation_px=5)
@@ -186,11 +185,11 @@ def run_satellites_stage(frames: List[np.ndarray], has_satellite: List[bool]) ->
     return masks
 
 
-def run_alignment_stage(frames: List[np.ndarray]) -> List[np.ndarray]:
+def run_alignment_stage(frames: list[np.ndarray]) -> list[np.ndarray]:
     """Registers drifting sub-exposures and verifies cloud / star-loss rejection."""
     print("[3/6] Testing Alignment Module (ORB + RANSAC, Cloud Rejection)...")
     ref_frame = frames[0]
-    aligned_frames: List[np.ndarray] = [ref_frame]
+    aligned_frames: list[np.ndarray] = [ref_frame]
 
     for i in range(1, len(frames)):
         warped, H = align_frame(ref_frame, frames[i], return_homography=True)
@@ -220,7 +219,7 @@ def run_alignment_stage(frames: List[np.ndarray]) -> List[np.ndarray]:
     return aligned_frames
 
 
-def run_stacker_stage(aligned_frames: List[np.ndarray], streak_masks: List[np.ndarray]) -> np.ndarray:
+def run_stacker_stage(aligned_frames: list[np.ndarray], streak_masks: list[np.ndarray]) -> np.ndarray:
     """Executes streaming Welford 2.5-sigma stacker under constant memory."""
     print("[4/6] Testing Stacker Module (WelfordStacker, RAM < 200MB, Streak Rejection)...")
 
@@ -311,32 +310,32 @@ def run_stretch_stage(clean_image: np.ndarray) -> None:
 
 
 @pytest.fixture(scope="module")
-def synthetic_data() -> Tuple[List[np.ndarray], List[Tuple[float, float]], List[bool]]:
+def synthetic_data() -> tuple[list[np.ndarray], list[tuple[float, float]], list[bool]]:
     return generate_synthetic_dataset(num_frames=5, height=512, width=512)
 
 
 @pytest.fixture(scope="module")
-def frames_fixture(synthetic_data: Tuple[List[np.ndarray], List[Tuple[float, float]], List[bool]]) -> List[np.ndarray]:
+def frames_fixture(synthetic_data: tuple[list[np.ndarray], list[tuple[float, float]], list[bool]]) -> list[np.ndarray]:
     return synthetic_data[0]
 
 
 @pytest.fixture(scope="module")
-def has_satellite_fixture(synthetic_data: Tuple[List[np.ndarray], List[Tuple[float, float]], List[bool]]) -> List[bool]:
+def has_satellite_fixture(synthetic_data: tuple[list[np.ndarray], list[tuple[float, float]], list[bool]]) -> list[bool]:
     return synthetic_data[2]
 
 
 @pytest.fixture(scope="module")
-def streak_masks_fixture(frames_fixture: List[np.ndarray], has_satellite_fixture: List[bool]) -> List[np.ndarray]:
+def streak_masks_fixture(frames_fixture: list[np.ndarray], has_satellite_fixture: list[bool]) -> list[np.ndarray]:
     return run_satellites_stage(frames_fixture, has_satellite_fixture)
 
 
 @pytest.fixture(scope="module")
-def aligned_frames_fixture(frames_fixture: List[np.ndarray]) -> List[np.ndarray]:
+def aligned_frames_fixture(frames_fixture: list[np.ndarray]) -> list[np.ndarray]:
     return run_alignment_stage(frames_fixture)
 
 
 @pytest.fixture(scope="module")
-def stacked_image_fixture(aligned_frames_fixture: List[np.ndarray], streak_masks_fixture: List[np.ndarray]) -> np.ndarray:
+def stacked_image_fixture(aligned_frames_fixture: list[np.ndarray], streak_masks_fixture: list[np.ndarray]) -> np.ndarray:
     return run_stacker_stage(aligned_frames_fixture, streak_masks_fixture)
 
 
@@ -349,7 +348,7 @@ def test_gates() -> None:
     run_gates_stage()
 
 
-def test_satellites(streak_masks_fixture: List[np.ndarray], has_satellite_fixture: List[bool]) -> None:
+def test_satellites(streak_masks_fixture: list[np.ndarray], has_satellite_fixture: list[bool]) -> None:
     assert len(streak_masks_fixture) == len(has_satellite_fixture)
     for mask, is_sat in zip(streak_masks_fixture, has_satellite_fixture):
         if is_sat:
@@ -358,13 +357,13 @@ def test_satellites(streak_masks_fixture: List[np.ndarray], has_satellite_fixtur
             assert np.sum(mask) == 0
 
 
-def test_alignment(aligned_frames_fixture: List[np.ndarray], frames_fixture: List[np.ndarray]) -> None:
+def test_alignment(aligned_frames_fixture: list[np.ndarray], frames_fixture: list[np.ndarray]) -> None:
     assert len(aligned_frames_fixture) == len(frames_fixture)
     for frame in aligned_frames_fixture:
         assert frame.shape == frames_fixture[0].shape
 
 
-def test_stacker(stacked_image_fixture: np.ndarray, frames_fixture: List[np.ndarray]) -> None:
+def test_stacker(stacked_image_fixture: np.ndarray, frames_fixture: list[np.ndarray]) -> None:
     assert stacked_image_fixture.shape == frames_fixture[0].shape
     assert stacked_image_fixture.dtype == np.float32
 

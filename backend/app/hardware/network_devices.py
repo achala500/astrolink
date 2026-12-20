@@ -12,7 +12,7 @@ import logging
 import re
 import socket
 import urllib.parse
-from typing import Any, Dict, List
+from typing import Any
 
 logger = logging.getLogger("astrolink.network_devices")
 
@@ -36,8 +36,8 @@ def _alpaca_request(
     path: str,
     use_tls: bool = False,
     timeout: float = 2.5,
-    form_body: Dict[str, Any] | None = None,
-) -> Dict[str, Any]:
+    form_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Executes an HTTP/HTTPS request against an ASCOM Alpaca endpoint cleanly."""
     clean_host = _validate_host(host)
     port_num = int(port)
@@ -47,7 +47,7 @@ def _alpaca_request(
     conn_cls = http.client.HTTPSConnection if use_tls else http.client.HTTPConnection
     conn = conn_cls(clean_host, port_num, timeout=float(timeout))
     try:
-        headers: Dict[str, str] = {"Accept": "application/json"}
+        headers: dict[str, str] = {"Accept": "application/json"}
         body_str: str | None = None
         if form_body is not None:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -68,7 +68,7 @@ def probe_alpaca_server(
     port: int = 11111,
     use_tls: bool = False,
     timeout: float = 2.5,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Queries an ASCOM Alpaca server for supported API versions and configured devices."""
     clean_host = _validate_host(host)
     try:
@@ -77,7 +77,7 @@ def probe_alpaca_server(
             clean_host, port, "GET", "/management/v1/configureddevices", use_tls=use_tls, timeout=timeout
         )
         raw_devices = dev_payload.get("Value") or []
-        devices: List[Dict[str, Any]] = []
+        devices: list[dict[str, Any]] = []
         if isinstance(raw_devices, list):
             for dev in raw_devices:
                 if isinstance(dev, dict):
@@ -117,7 +117,7 @@ def get_alpaca_mount_status(
     device_num: int = 0,
     use_tls: bool = False,
     timeout: float = 2.5,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Reads live Equatorial/AltAz coordinates and tracking state from an Alpaca telescope."""
     clean_host = _validate_host(host)
     dev_idx = int(device_num)
@@ -168,7 +168,7 @@ def slew_alpaca_mount(
     device_num: int = 0,
     use_tls: bool = False,
     timeout: float = 3.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Commands an ASCOM Alpaca telescope to slew asynchronously to J2000/JNow RA/Dec."""
     clean_host = _validate_host(host)
     dev_idx = int(device_num)
@@ -202,7 +202,7 @@ def slew_alpaca_mount(
     }
 
 
-def probe_indi_server(host: str, port: int = 7624, timeout: float = 2.0) -> Dict[str, Any]:
+def probe_indi_server(host: str, port: int = 7624, timeout: float = 2.0) -> dict[str, Any]:
     """Queries an INDI server (Raspberry Pi / Astroberry / Stellarmate) for registered devices."""
     clean_host = _validate_host(host)
     port_num = int(port)
@@ -210,7 +210,7 @@ def probe_indi_server(host: str, port: int = 7624, timeout: float = 2.0) -> Dict
         raise ValueError("Port must be between 1 and 65535.")
 
     try:
-        chunks: List[str] = []
+        chunks: list[str] = []
         with socket.create_connection((clean_host, port_num), timeout=float(timeout)) as sock:
             sock.settimeout(0.45)
             sock.sendall(b'<getProperties version="1.7"/>\n')
@@ -225,7 +225,7 @@ def probe_indi_server(host: str, port: int = 7624, timeout: float = 2.0) -> Dict
                         break
 
         raw_xml = "".join(chunks)
-        seen: List[str] = []
+        seen: list[str] = []
         for dev_name in re.findall(r'device="([^"]{1,80})"', raw_xml):
             if dev_name not in seen:
                 seen.append(dev_name)
