@@ -45,7 +45,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.app.feedback import feedback_manager
+from backend.app.feedback import (
+    FeedbackQuotaError,
+    FeedbackValidationError,
+    feedback_manager,
+    get_max_feedback_attachment_bytes,
+    get_max_feedback_attachments,
+)
 from backend.app.hardware.detector import camera_detector
 from backend.app.hardware.intervalometer import CameraIntervalometer
 from backend.app.hardware.network_devices import (
@@ -869,6 +875,180 @@ async def lifespan(app: FastAPI):
             logger.debug("Error during mDNS teardown: %s", e)
 
 
+DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MiB
+DEFAULT_MAX_BODY_BYTES = 1 * 1024 * 1024  # 1 MiB
+UPLOAD_MULTIPART_OVERHEAD_BYTES = 64 * 1024  # 64 KiB for multipart boundaries/headers
+UPLOAD_READ_CHUNK_BYTES = 1024 * 1024  # 1 MiB streaming read chunks
+
+
+def _get_positive_int_env(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+        return value if value > 0 else default
+    except ValueError:
+        return default
+
+
+def get_max_upload_bytes() -> int:
+    return _get_positive_int_env("ASTROLINK_MAX_UPLOAD_BYTES", DEFAULT_MAX_UPLOAD_BYTES)
+
+
+def get_max_body_bytes() -> int:
+    return _get_positive_int_env("ASTROLINK_MAX_BODY_BYTES", DEFAULT_MAX_BODY_BYTES)
+
+
+def get_max_feedback_body_bytes() -> int:
+    raw = os.environ.get("ASTROLINK_MAX_FEEDBACK_BODY_BYTES")
+    if raw is not None and raw.strip():
+        try:
+            value = int(raw.strip())
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    max_attachments = get_max_feedback_attachments()
+    max_attachment_bytes = get_max_feedback_attachment_bytes()
+    max_b64_per_attachment = ((max_attachment_bytes + 2) // 3) * 4 + 64
+    return max_attachments * max_b64_per_attachment + 256 * 1024
+
+
+class _RequestBodyTooLargeError(Exception):
+    def __init__(self, max_bytes: int):
+        self.max_bytes = max_bytes
+        super().__init__(f"Request body exceeds maximum allowed size of {max_bytes} bytes.")
+
+
+class RequestSizeLimitMiddleware:
+    """Pure ASGI middleware enforcing route-aware request body size limits."""
+
+    def __init__(self, app_instance):
+        self.app = app_instance
+
+    @staticmethod
+    def _get_limit_for_path(path: str) -> int:
+        if path in ("/api/upload", "/api/calibration/upload"):
+            return get_max_upload_bytes() + UPLOAD_MULTIPART_OVERHEAD_BYTES
+        if path == "/api/feedback":
+            return get_max_feedback_body_bytes()
+        return get_max_body_bytes()
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = scope.get("method", "GET").upper()
+        if method in ("GET", "HEAD", "OPTIONS"):
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        max_bytes = self._get_limit_for_path(path)
+
+        headers = scope.get("headers") or []
+        for name, value in headers:
+            if name.lower() == b"content-length":
+                try:
+                    content_length = int(value.decode("ascii").strip())
+                except (ValueError, UnicodeDecodeError):
+                    response = JSONResponse(
+                        status_code=400,
+                        content={"detail": "Invalid Content-Length header."},
+                    )
+                    await response(scope, receive, send)
+                    return
+                if content_length < 0:
+                    response = JSONResponse(
+                        status_code=400,
+                        content={"detail": "Invalid Content-Length header."},
+                    )
+                    await response(scope, receive, send)
+                    return
+                if content_length > max_bytes:
+                    response = JSONResponse(
+                        status_code=413,
+                        content={
+                            "detail": (
+                                f"Request body too large (Content-Length {content_length} "
+                                f"exceeds limit of {max_bytes} bytes)."
+                            )
+                        },
+                    )
+                    await response(scope, receive, send)
+                    return
+
+        bytes_received = 0
+        body_limit_exceeded = False
+        response_started = False
+
+        async def limited_receive():
+            nonlocal bytes_received, body_limit_exceeded
+            message = await receive()
+            if message.get("type") == "http.request":
+                body = message.get("body", b"")
+                bytes_received += len(body)
+                if bytes_received > max_bytes:
+                    body_limit_exceeded = True
+                    raise _RequestBodyTooLargeError(max_bytes)
+            return message
+
+        async def tracked_send(message):
+            nonlocal response_started
+            if body_limit_exceeded:
+                return
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracked_send)
+        except _RequestBodyTooLargeError:
+            body_limit_exceeded = True
+
+        if body_limit_exceeded and not response_started:
+            response = JSONResponse(
+                status_code=413,
+                content={
+                    "detail": f"Request body exceeds maximum allowed size of {max_bytes} bytes."
+                },
+            )
+            await response(scope, receive, send)
+
+
+async def read_upload_with_limit(
+    file: UploadFile,
+    max_bytes: Optional[int] = None,
+    chunk_size: int = UPLOAD_READ_CHUNK_BYTES,
+) -> bytes:
+    """Streams an UploadFile in bounded chunks, aborting immediately with HTTP 413 if limit is exceeded."""
+    limit = get_max_upload_bytes() if max_bytes is None else max_bytes
+    if file.size is not None and file.size > limit:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Upload exceeds maximum allowed size of {limit} bytes.",
+        )
+
+    chunks = bytearray()
+    total_read = 0
+    while True:
+        remaining = limit - total_read
+        to_read = min(chunk_size, remaining + 1)
+        chunk = await file.read(to_read)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Upload exceeds maximum allowed size of {limit} bytes.",
+            )
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
 app = FastAPI(
     title="Astrolink Smart Field Controller",
     description="Hardware-accelerated neural astrophotography stacking, camera tethering, and live telemetry.",
@@ -884,6 +1064,8 @@ else:
     cors_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
     cors_credentials = True
 
+# Register RequestSizeLimitMiddleware before CORSMiddleware so CORS headers are applied to 413 responses
+app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -950,7 +1132,7 @@ async def upload_frame(
 ):
     """Ingests multipart sub-exposures through universal decoding into West-Welford Stacker."""
     try:
-        data = await file.read()
+        data = await read_upload_with_limit(file)
         filename = file.filename or "sub_exposure.jpg"
         if pair_code:
             pairing_manager.record_upload(pair_code, device_name or "Remote Phone")
@@ -987,6 +1169,8 @@ async def upload_frame(
             "preview": preview,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Failed to ingest frame: %s", e, exc_info=True)
         raise HTTPException(
@@ -1051,7 +1235,7 @@ async def upload_calibration_frame(
 ):
     """Uploads a real Dark, Flat, or Bias calibration subframe into CalibrationBank."""
     try:
-        data = await file.read()
+        data = await read_upload_with_limit(file)
         arr = load_universal_frame(data)
         cal_status = session.calibration.add_frame(frame_type, arr)
         telemetry = session.build_telemetry_dict()
@@ -1061,6 +1245,8 @@ async def upload_calibration_frame(
             "preview": session.last_preview_webp_b64,
         })
         return {"status": "accepted", "calibration": cal_status, "telemetry": telemetry}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Calibration upload failed: %s", e, exc_info=True)
         raise HTTPException(status_code=400, detail=f"Calibration upload failed: {str(e)}")
@@ -1585,14 +1771,19 @@ async def get_camera_status():
 @app.post("/api/feedback")
 async def submit_feedback(payload: Dict[str, Any]):
     """Submits user feedback with optional screenshot attachments for autonomous Jules triage."""
-    message = payload.get("message", "").strip()
-    if not message:
+    raw_message = payload.get("message")
+    if not isinstance(raw_message, str) or not raw_message.strip():
         raise HTTPException(status_code=400, detail="Feedback message cannot be empty")
+    message = raw_message.strip()
 
     category = payload.get("category", "general")
     severity = payload.get("severity", "medium")
     device_info = payload.get("device_info")
     attachments = payload.get("attachments", [])
+    if attachments is None:
+        attachments = []
+    if not isinstance(attachments, list):
+        raise HTTPException(status_code=400, detail="Attachments must be a list")
 
     stack_count = session.stacker.total_frames_processed
     telemetry_snapshot = {
@@ -1605,14 +1796,20 @@ async def submit_feedback(payload: Dict[str, Any]):
         "neuralProvider": neural_engine.provider_name,
     }
 
-    entry = feedback_manager.submit(
-        category=category,
-        message=message,
-        severity=severity,
-        device_info=device_info,
-        telemetry_snapshot=telemetry_snapshot,
-        attachments=attachments,
-    )
+    try:
+        entry = feedback_manager.submit(
+            category=category,
+            message=message,
+            severity=severity,
+            device_info=device_info,
+            telemetry_snapshot=telemetry_snapshot,
+            attachments=attachments,
+        )
+    except FeedbackQuotaError as err:
+        raise HTTPException(status_code=413, detail=str(err))
+    except FeedbackValidationError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
     return {
         "status": "submitted",
         "feedback_id": entry.id,
