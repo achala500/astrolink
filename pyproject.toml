@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/app/main.py" = ["E402"]
+"backend/test_pipeline.py" = ["E402"]
+"backend/test_server.py" = ["E402"]

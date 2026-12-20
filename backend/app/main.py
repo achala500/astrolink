@@ -181,12 +181,14 @@ class PairingManager:
                 existing["lastSeen"] = now
                 existing["kind"] = device_kind
             else:
-                entry["devices"].append({
-                    "name": dev_name,
-                    "kind": str(device_kind or "phone")[:24],
-                    "connectedAt": now,
-                    "lastSeen": now,
-                })
+                entry["devices"].append(
+                    {
+                        "name": dev_name,
+                        "kind": str(device_kind or "phone")[:24],
+                        "connectedAt": now,
+                        "lastSeen": now,
+                    }
+                )
             return dict(entry)
 
     def record_upload(self, code: Optional[str], device_name: str) -> None:
@@ -552,16 +554,21 @@ class AstrophotographySession:
         filename: str = "frame.jpg",
         sub_exp_seconds: float = 30.0,
     ) -> Dict[str, Any]:
-        """Ingests sub-exposure through universal loader, calibration, gates, alignment, West-Welford stack, and neural grading."""
+        """Ingests sub-exposure through loader, calibration, gates, alignment, Welford stack, and neural grading."""
         with self._lock:
             t_start = time.perf_counter()
 
             # 0. Offline Cryptographic License Frame Limit Check
             max_allowed = license_manager.get_max_frames()
             if max_allowed is not None and self.stacker.total_frames_processed >= max_allowed:
-                alert_msg = f"TRIAL_LIMIT: Free tier limited to {max_allowed} frames. Activate offline license for unlimited stacking."
+                alert_msg = (
+                    f"TRIAL_LIMIT: Free tier limited to {max_allowed} frames. "
+                    "Activate offline license for unlimited stacking."
+                )
                 self.last_alert_message = alert_msg
-                logger.warning("Frame %s rejected: session reached free tier limit of %d frames.", filename, max_allowed)
+                logger.warning(
+                    "Frame %s rejected: session reached free tier limit of %d frames.", filename, max_allowed
+                )
                 return {
                     "accepted": False,
                     "reason": "license_limit_reached",
@@ -593,21 +600,25 @@ class AstrophotographySession:
             gate_res = check_star_eccentricity(gray, max_eccentricity=0.60)
             if not gate_res.passed:
                 self.rejected_frames += 1
-                self.last_alert_message = f"Frame skipped ({filename}): wind jitter / smeared stars (e={gate_res.value:.2f})"
-                self._record_ledger({
-                    "index": len(self.subframe_ledger) + 1,
-                    "filename": filename,
-                    "status": "rejected",
-                    "reason": "eccentricity_rejected",
-                    "eccentricity": round(float(gate_res.value), 3),
-                    "fwhm": 0.0,
-                    "score": 0.0,
-                    "weight": 0.0,
-                    "drift": [0.0, 0.0],
-                    "clippedPixels": 0,
-                    "satellitePixels": 0,
-                    "computeMs": round((time.perf_counter() - t_start) * 1000.0, 1),
-                })
+                self.last_alert_message = (
+                    f"Frame skipped ({filename}): wind jitter / smeared stars (e={gate_res.value:.2f})"
+                )
+                self._record_ledger(
+                    {
+                        "index": len(self.subframe_ledger) + 1,
+                        "filename": filename,
+                        "status": "rejected",
+                        "reason": "eccentricity_rejected",
+                        "eccentricity": round(float(gate_res.value), 3),
+                        "fwhm": 0.0,
+                        "score": 0.0,
+                        "weight": 0.0,
+                        "drift": [0.0, 0.0],
+                        "clippedPixels": 0,
+                        "satellitePixels": 0,
+                        "computeMs": round((time.perf_counter() - t_start) * 1000.0, 1),
+                    }
+                )
                 logger.warning("Frame %s rejected by eccentricity gate: %s", filename, gate_res.details)
                 return {
                     "accepted": False,
@@ -650,20 +661,22 @@ class AstrophotographySession:
                 except FrameRejectedError as e:
                     self.rejected_frames += 1
                     self.last_alert_message = str(e)
-                    self._record_ledger({
-                        "index": len(self.subframe_ledger) + 1,
-                        "filename": filename,
-                        "status": "rejected",
-                        "reason": "alignment_rejected",
-                        "eccentricity": round(float(gate_res.value), 3),
-                        "fwhm": round(current_fwhm, 2),
-                        "score": 0.0,
-                        "weight": 0.0,
-                        "drift": [0.0, 0.0],
-                        "clippedPixels": 0,
-                        "satellitePixels": sat_pixels,
-                        "computeMs": round((time.perf_counter() - t_start) * 1000.0, 1),
-                    })
+                    self._record_ledger(
+                        {
+                            "index": len(self.subframe_ledger) + 1,
+                            "filename": filename,
+                            "status": "rejected",
+                            "reason": "alignment_rejected",
+                            "eccentricity": round(float(gate_res.value), 3),
+                            "fwhm": round(current_fwhm, 2),
+                            "score": 0.0,
+                            "weight": 0.0,
+                            "drift": [0.0, 0.0],
+                            "clippedPixels": 0,
+                            "satellitePixels": sat_pixels,
+                            "computeMs": round((time.perf_counter() - t_start) * 1000.0, 1),
+                        }
+                    )
                     logger.warning("Frame %s rejected by alignment gate: %s", filename, e)
                     return {
                         "accepted": False,
@@ -703,20 +716,22 @@ class AstrophotographySession:
             total_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
             self.last_compute_ms = total_ms
 
-            self._record_ledger({
-                "index": len(self.subframe_ledger) + 1,
-                "filename": filename,
-                "status": "accepted",
-                "reason": None,
-                "eccentricity": round(float(gate_res.value), 3),
-                "fwhm": round(current_fwhm, 2),
-                "score": float(quality_info["quality_score"]),
-                "weight": round(float(quality_info["weight"]), 2),
-                "drift": [round(drift_dx, 2), round(drift_dy, 2)],
-                "clippedPixels": self.stacker.last_clipped_pixels,
-                "satellitePixels": sat_pixels,
-                "computeMs": total_ms,
-            })
+            self._record_ledger(
+                {
+                    "index": len(self.subframe_ledger) + 1,
+                    "filename": filename,
+                    "status": "accepted",
+                    "reason": None,
+                    "eccentricity": round(float(gate_res.value), 3),
+                    "fwhm": round(current_fwhm, 2),
+                    "score": float(quality_info["quality_score"]),
+                    "weight": round(float(quality_info["weight"]), 2),
+                    "drift": [round(drift_dx, 2), round(drift_dy, 2)],
+                    "clippedPixels": self.stacker.last_clipped_pixels,
+                    "satellitePixels": sat_pixels,
+                    "computeMs": total_ms,
+                }
+            )
 
             return {
                 "accepted": True,
@@ -1004,11 +1019,13 @@ async def reprocess_master_stack(payload: Dict[str, Any]):
         preview = rendered["preview"]
 
         if session.stacker.total_frames_processed > 0:
-            await ws_manager.broadcast_json({
-                "type": "telemetry",
-                **telemetry,
-                "preview": preview,
-            })
+            await ws_manager.broadcast_json(
+                {
+                    "type": "telemetry",
+                    **telemetry,
+                    "preview": preview,
+                }
+            )
             if session.last_preview_webp_bytes:
                 await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
 
@@ -1031,11 +1048,13 @@ async def auto_enhance_master():
         rendered = session.auto_enhance()
         telemetry = rendered["telemetry"]
         preview = rendered["preview"]
-        await ws_manager.broadcast_json({
-            "type": "telemetry",
-            **telemetry,
-            "preview": preview,
-        })
+        await ws_manager.broadcast_json(
+            {
+                "type": "telemetry",
+                **telemetry,
+                "preview": preview,
+            }
+        )
         if session.last_preview_webp_bytes:
             await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
         return {"status": "enhanced", "telemetry": telemetry, "preview": preview}
@@ -1055,11 +1074,13 @@ async def upload_calibration_frame(
         arr = load_universal_frame(data)
         cal_status = session.calibration.add_frame(frame_type, arr)
         telemetry = session.build_telemetry_dict()
-        await ws_manager.broadcast_json({
-            "type": "telemetry",
-            **telemetry,
-            "preview": session.last_preview_webp_b64,
-        })
+        await ws_manager.broadcast_json(
+            {
+                "type": "telemetry",
+                **telemetry,
+                "preview": session.last_preview_webp_b64,
+            }
+        )
         return {"status": "accepted", "calibration": cal_status, "telemetry": telemetry}
     except Exception as e:
         logger.error("Calibration upload failed: %s", e, exc_info=True)
@@ -1079,11 +1100,13 @@ async def clear_calibration_frames(payload: Optional[Dict[str, Any]] = None):
     try:
         cal_status = session.calibration.clear(frame_type)
         telemetry = session.build_telemetry_dict()
-        await ws_manager.broadcast_json({
-            "type": "telemetry",
-            **telemetry,
-            "preview": session.last_preview_webp_b64,
-        })
+        await ws_manager.broadcast_json(
+            {
+                "type": "telemetry",
+                **telemetry,
+                "preview": session.last_preview_webp_b64,
+            }
+        )
         return {"status": "cleared", "calibration": cal_status, "telemetry": telemetry}
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err))
@@ -1094,11 +1117,13 @@ async def update_session_metadata(payload: Dict[str, Any]):
     """Saves observing target, RA/Dec coordinates, optics focal length, and site location."""
     meta = session.set_metadata(payload)
     telemetry = session.build_telemetry_dict()
-    await ws_manager.broadcast_json({
-        "type": "telemetry",
-        **telemetry,
-        "preview": session.last_preview_webp_b64,
-    })
+    await ws_manager.broadcast_json(
+        {
+            "type": "telemetry",
+            **telemetry,
+            "preview": session.last_preview_webp_b64,
+        }
+    )
     return {"status": "saved", "metadata": meta, "telemetry": telemetry}
 
 
@@ -1118,11 +1143,13 @@ async def join_pairing_code(payload: Dict[str, Any]):
     device_kind = str(payload.get("deviceKind", "phone")).strip()
     try:
         entry = pairing_manager.join_code(code, device_name=device_name, device_kind=device_kind)
-        await ws_manager.broadcast_json({
-            "type": "telemetry",
-            **session.build_telemetry_dict(),
-            "preview": session.last_preview_webp_b64,
-        })
+        await ws_manager.broadcast_json(
+            {
+                "type": "telemetry",
+                **session.build_telemetry_dict(),
+                "preview": session.last_preview_webp_b64,
+            }
+        )
         return {"status": "paired", **entry}
     except ValueError as err:
         raise HTTPException(status_code=404, detail=str(err))
@@ -1163,11 +1190,13 @@ async def connect_network_mount(payload: Dict[str, Any]):
         if not mount_status.get("connected"):
             raise HTTPException(status_code=502, detail="Alpaca telescope did not return live coordinates.")
         session.active_mount = mount_status
-        await ws_manager.broadcast_json({
-            "type": "telemetry",
-            **session.build_telemetry_dict(),
-            "preview": session.last_preview_webp_b64,
-        })
+        await ws_manager.broadcast_json(
+            {
+                "type": "telemetry",
+                **session.build_telemetry_dict(),
+                "preview": session.last_preview_webp_b64,
+            }
+        )
         return mount_status
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err))
@@ -1383,27 +1412,33 @@ async def websocket_telemetry(websocket: WebSocket):
                     iso=iso,
                     bulb_mode=bulb_mode,
                 )
-                await websocket.send_json({
-                    "type": "command_response",
-                    "command": "START_SEQUENCE",
-                    "success": started,
-                    "running": intervalometer.is_running,
-                })
+                await websocket.send_json(
+                    {
+                        "type": "command_response",
+                        "command": "START_SEQUENCE",
+                        "success": started,
+                        "running": intervalometer.is_running,
+                    }
+                )
 
             elif command == "STOP_SEQUENCE":
                 intervalometer.stop_sequence()
-                await ws_manager.broadcast_json({
-                    "type": "telemetry",
-                    **session.build_telemetry_dict(),
-                    "intervalometerRunning": False,
-                    "preview": session.last_preview_webp_b64,
-                })
-                await websocket.send_json({
-                    "type": "command_response",
-                    "command": "STOP_SEQUENCE",
-                    "success": True,
-                    "running": False,
-                })
+                await ws_manager.broadcast_json(
+                    {
+                        "type": "telemetry",
+                        **session.build_telemetry_dict(),
+                        "intervalometerRunning": False,
+                        "preview": session.last_preview_webp_b64,
+                    }
+                )
+                await websocket.send_json(
+                    {
+                        "type": "command_response",
+                        "command": "STOP_SEQUENCE",
+                        "success": True,
+                        "running": False,
+                    }
+                )
 
             elif command == "RESET_STACK":
                 intervalometer.stop_sequence()
@@ -1414,47 +1449,57 @@ async def websocket_telemetry(websocket: WebSocket):
                     "preview": None,
                 }
                 await ws_manager.broadcast_json(reset_payload)
-                await websocket.send_json({
-                    "type": "command_response",
-                    "command": "RESET_STACK",
-                    "success": True,
-                })
+                await websocket.send_json(
+                    {
+                        "type": "command_response",
+                        "command": "RESET_STACK",
+                        "success": True,
+                    }
+                )
 
             elif command == "UPDATE_PIPELINE":
                 settings = cmd_data.get("settings") if isinstance(cmd_data.get("settings"), dict) else cmd_data
                 rendered = session.update_render_settings(settings)
-                await ws_manager.broadcast_json({
-                    "type": "telemetry",
-                    **rendered["telemetry"],
-                    "preview": rendered["preview"],
-                })
+                await ws_manager.broadcast_json(
+                    {
+                        "type": "telemetry",
+                        **rendered["telemetry"],
+                        "preview": rendered["preview"],
+                    }
+                )
                 if session.last_preview_webp_bytes:
                     await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
 
             elif command == "AUTO_ENHANCE":
                 if session.stacker.total_frames_processed > 0:
                     rendered = session.auto_enhance()
-                    await ws_manager.broadcast_json({
-                        "type": "telemetry",
-                        **rendered["telemetry"],
-                        "preview": rendered["preview"],
-                    })
+                    await ws_manager.broadcast_json(
+                        {
+                            "type": "telemetry",
+                            **rendered["telemetry"],
+                            "preview": rendered["preview"],
+                        }
+                    )
                     if session.last_preview_webp_bytes:
                         await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
 
             elif command == "SET_METADATA":
                 meta_patch = cmd_data.get("metadata") if isinstance(cmd_data.get("metadata"), dict) else cmd_data
                 session.set_metadata(meta_patch)
-                await ws_manager.broadcast_json({
-                    "type": "telemetry",
-                    **session.build_telemetry_dict(),
-                    "preview": session.last_preview_webp_b64,
-                })
+                await ws_manager.broadcast_json(
+                    {
+                        "type": "telemetry",
+                        **session.build_telemetry_dict(),
+                        "preview": session.last_preview_webp_b64,
+                    }
+                )
 
             elif command == "INSPECT_STAR":
                 x = int(cmd_data.get("x", 0))
                 y = int(cmd_data.get("y", 0))
-                source = session.last_processed_linear if session.last_processed_linear is not None else session.stacker.mean
+                source = (
+                    session.last_processed_linear if session.last_processed_linear is not None else session.stacker.mean
+                )
                 if source is not None:
                     psf_data = inspect_star_at(source, x=x, y=y, radius=15)
                     await websocket.send_json({"type": "star_psf", "data": psf_data})
@@ -1520,11 +1565,13 @@ async def activate_license(payload: Dict[str, Any]):
         )
 
     session.last_alert_message = "License activated: Unlimited stacking unlocked."
-    await ws_manager.broadcast_json({
-        "type": "telemetry",
-        **session.build_telemetry_dict(),
-        "preview": session.last_preview_webp_b64,
-    })
+    await ws_manager.broadcast_json(
+        {
+            "type": "telemetry",
+            **session.build_telemetry_dict(),
+            "preview": session.last_preview_webp_b64,
+        }
+    )
 
     return {
         "status": "activated",
@@ -1688,17 +1735,21 @@ def get_frontend_dist_dir() -> Optional[Path]:
     candidates = []
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         base_dir = Path(sys._MEIPASS)
-        candidates.extend([
-            base_dir / "frontend" / "dist",
-            base_dir / "dist",
-        ])
+        candidates.extend(
+            [
+                base_dir / "frontend" / "dist",
+                base_dir / "dist",
+            ]
+        )
     else:
-        candidates.extend([
-            PROJECT_ROOT / "frontend" / "dist",
-            PROJECT_ROOT / "dist",
-            Path("frontend/dist").resolve(),
-            Path("dist").resolve(),
-        ])
+        candidates.extend(
+            [
+                PROJECT_ROOT / "frontend" / "dist",
+                PROJECT_ROOT / "dist",
+                Path("frontend/dist").resolve(),
+                Path("dist").resolve(),
+            ]
+        )
 
     for candidate in candidates:
         if candidate.is_dir() and (candidate / "index.html").exists():

@@ -89,6 +89,7 @@ class FeedbackManager:
         saved_attachment_urls: List[str] = []
         if attachments:
             import base64
+
             for idx, item in enumerate(attachments):
                 if not item:
                     continue
@@ -115,7 +116,11 @@ class FeedbackManager:
         self._write_all(entries)
         logger.info(
             "Feedback submitted: [%s] %s (%s, %d attachments) — %s",
-            entry.id, category, severity, len(entry.attachments), message[:60]
+            entry.id,
+            category,
+            severity,
+            len(entry.attachments),
+            message[:60],
         )
         return entry
 
@@ -218,10 +223,9 @@ class FeedbackManager:
         entries = self._read_all()
         # Strictly only export pending items that don't have an issue yet
         pending = [
-            e for e in entries
-            if e.get("status") == "pending"
-            and not e.get("jules_issue_number")
-            and not e.get("resolved", False)
+            e
+            for e in entries
+            if e.get("status") == "pending" and not e.get("jules_issue_number") and not e.get("resolved", False)
         ]
         issues = []
         for entry in pending:
@@ -249,18 +253,18 @@ class FeedbackManager:
             title = f"[{entry.get('category', 'feedback').upper()}] {entry.get('message', '')[:80]}"
             body = f"""## User Feedback Report (Auto-Triaged)
 
-**Feedback ID:** `{entry.get('id')}`
-**Category:** {entry.get('category', 'general')}
-**Severity:** {entry.get('severity', 'medium')}
-**Submitted:** {entry.get('timestamp')}
-**Device:** {entry.get('device_info', 'Unknown')}
+**Feedback ID:** `{entry.get("id")}`
+**Category:** {entry.get("category", "general")}
+**Severity:** {entry.get("severity", "medium")}
+**Submitted:** {entry.get("timestamp")}
+**Device:** {entry.get("device_info", "Unknown")}
 
 ### Description
-{entry.get('message', 'No description provided.')}
+{entry.get("message", "No description provided.")}
 {attachments_md}
 ### Telemetry Snapshot
 ```json
-{json.dumps(entry.get('telemetry_snapshot') or {}, indent=2)}
+{json.dumps(entry.get("telemetry_snapshot") or {}, indent=2)}
 ```
 
 ### Instructions for Jules
@@ -270,12 +274,14 @@ Analyze this feedback, identify the root cause in the codebase, implement a fix,
 3. **UI/UX**: Fix visual issues following Apple HIG and OLED #000000 design standards.
 4. **Enhancement**: Evaluate feasibility and implement if valuable.
 """
-            issues.append({
-                "feedback_id": entry.get("id"),
-                "title": title,
-                "body": body,
-                "labels": [category_label, severity_label, "jules", "auto-triage"],
-            })
+            issues.append(
+                {
+                    "feedback_id": entry.get("id"),
+                    "title": title,
+                    "body": body,
+                    "labels": [category_label, severity_label, "jules", "auto-triage"],
+                }
+            )
         return issues
 
 

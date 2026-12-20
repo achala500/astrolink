@@ -159,16 +159,12 @@ class CameraIntervalometer:
             except Exception as e:
                 logger.debug("Bulb stop config skipped/unsupported on this model: %s", e)
 
-            camera_file = self.camera.file_get(
-                self._gp.GP_PORT_USB, "bulb_capture.jpg", self._gp.GP_FILE_TYPE_NORMAL
-            )
+            camera_file = self.camera.file_get(self._gp.GP_PORT_USB, "bulb_capture.jpg", self._gp.GP_FILE_TYPE_NORMAL)
             return camera_file.get_data_and_size()
 
         self._set_camera_config("shutterspeed", f"{exposure_seconds}")
         file_path = self.camera.capture(self._gp.GP_CAPTURE_IMAGE)
-        camera_file = self.camera.file_get(
-            file_path.folder, file_path.name, self._gp.GP_FILE_TYPE_NORMAL
-        )
+        camera_file = self.camera.file_get(file_path.folder, file_path.name, self._gp.GP_FILE_TYPE_NORMAL)
         return camera_file.get_data_and_size()
 
     @staticmethod
@@ -225,7 +221,9 @@ class CameraIntervalometer:
                 break
 
             self.current_frame = i + 1
-            filename = f"test_stub_{self.current_frame:04d}.png" if self.simulate else f"capture_{self.current_frame:04d}.jpg"
+            filename = (
+                f"test_stub_{self.current_frame:04d}.png" if self.simulate else f"capture_{self.current_frame:04d}.jpg"
+            )
             logger.info("Executing exposure %d/%d (%.1fs)...", self.current_frame, frame_count, exposure_seconds)
 
             try:

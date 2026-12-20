@@ -301,7 +301,11 @@ def align_frame(
     Warps with Lanczos-4 sub-pixel resampling (ringing-clamped) and optionally returns
     the 3x3 homography and/or valid transformed pixel footprint mask.
     """
-    anchor = ref_frame if isinstance(ref_frame, ReferenceAnchor) else build_reference_anchor(ref_frame, max_features=max_features)
+    anchor = (
+        ref_frame
+        if isinstance(ref_frame, ReferenceAnchor)
+        else build_reference_anchor(ref_frame, max_features=max_features)
+    )
     new_u8 = _extract_gray_u8(new_frame)
     new_f32 = _extract_gray_f32(new_frame)
 
@@ -314,7 +318,8 @@ def align_frame(
         if star_drop > max_star_drop_ratio:
             raise FrameRejectedError(
                 f"Frame rejected: star count dropped by {star_drop * 100:.1f}% "
-                f"({n_new_stars} vs {n_ref_stars} in reference, limit: {max_star_drop_ratio * 100:.0f}%) - cloud occlusion detected."
+                f"({n_new_stars} vs {n_ref_stars} in reference, "
+                f"limit: {max_star_drop_ratio * 100:.0f}%) - cloud occlusion detected."
             )
 
     # Stage 1: Fast Cached Astrometric Triangle Matching
@@ -342,8 +347,7 @@ def align_frame(
 
         if len(matches) < min_matches:
             raise FrameRejectedError(
-                f"Frame rejected: only {len(matches)} star matches found "
-                f"(minimum required: {min_matches})."
+                f"Frame rejected: only {len(matches)} star matches found (minimum required: {min_matches})."
             )
 
         src_pts = np.float32([kp_new[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
@@ -355,9 +359,7 @@ def align_frame(
 
         inliers = int(np.sum(inlier_mask)) if inlier_mask is not None else 0
         if inliers < min_matches:
-            raise FrameRejectedError(
-                f"Frame rejected: insufficient RANSAC inliers ({inliers} < {min_matches})."
-            )
+            raise FrameRejectedError(f"Frame rejected: insufficient RANSAC inliers ({inliers} < {min_matches}).")
 
     h_ref, w_ref = anchor.shape[:2]
 

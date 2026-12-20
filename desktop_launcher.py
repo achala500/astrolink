@@ -6,7 +6,6 @@ Used as the main execution entrypoint for PyInstaller single-executable bundles.
 """
 
 import logging
-import os
 import socket
 import sys
 import threading
@@ -15,10 +14,7 @@ import webbrowser
 from pathlib import Path
 
 # Setup logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("astrolink.launcher")
 
 

@@ -138,9 +138,7 @@ def compute_fwhm(crop: np.ndarray) -> float:
     arr = crop.astype(np.float64)
     h, w = arr.shape
 
-    border_pixels = np.concatenate(
-        [arr[0, :], arr[-1, :], arr[:, 0], arr[:, -1]]
-    )
+    border_pixels = np.concatenate([arr[0, :], arr[-1, :], arr[:, 0], arr[:, -1]])
     bg = float(np.median(border_pixels))
     sub = np.maximum(0.0, arr - bg)
 
@@ -279,10 +277,7 @@ def measure_field_fwhm(
     med_fwhm = float(np.median(fwhms))
     med_hfr = float(np.median(hfrs))
     zone_grid = [
-        [
-            round(float(np.median(zone_bins[r][c])), 2) if zone_bins[r][c] else round(med_fwhm, 2)
-            for c in range(3)
-        ]
+        [round(float(np.median(zone_bins[r][c])), 2) if zone_bins[r][c] else round(med_fwhm, 2) for c in range(3)]
         for r in range(3)
     ]
 
@@ -304,7 +299,9 @@ def inspect_star_at(
 ) -> dict[str, Any]:
     """Inspects a star near pixel coordinates (x, y) and computes its radial PSF vs Gaussian fit."""
     if image_f32.ndim == 3:
-        lum = (0.2126 * image_f32[:, :, 0] + 0.7152 * image_f32[:, :, 1] + 0.0722 * image_f32[:, :, 2]).astype(np.float32)
+        lum = (0.2126 * image_f32[:, :, 0] + 0.7152 * image_f32[:, :, 1] + 0.0722 * image_f32[:, :, 2]).astype(
+            np.float32
+        )
     else:
         lum = image_f32.astype(np.float32, copy=False)
 
@@ -414,7 +411,9 @@ def compute_subframe_quality(
     roundness_score = max(0.0, min(25.0, 25.0 * (1.0 - min(1.0, float(eccentricity)) / 0.8)))
     transparency_score = max(0.0, min(25.0, 25.0 * min(1.0, completeness)))
     noise_score = max(0.0, min(10.0, 10.0 * min(1.2, ref_s / sky_sigma) / 1.2))
-    quality_score = round(float(np.clip(sharpness_score + roundness_score + transparency_score + noise_score, 0.0, 100.0)), 1)
+    quality_score = round(
+        float(np.clip(sharpness_score + roundness_score + transparency_score + noise_score, 0.0, 100.0)), 1
+    )
 
     return {
         "sky_median": round(sky_median, 5),

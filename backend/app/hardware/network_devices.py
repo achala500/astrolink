@@ -72,7 +72,9 @@ def probe_alpaca_server(
     """Queries an ASCOM Alpaca server for supported API versions and configured devices."""
     clean_host = _validate_host(host)
     try:
-        ver_payload = _alpaca_request(clean_host, port, "GET", "/management/apiversions", use_tls=use_tls, timeout=timeout)
+        ver_payload = _alpaca_request(
+            clean_host, port, "GET", "/management/apiversions", use_tls=use_tls, timeout=timeout
+        )
         dev_payload = _alpaca_request(
             clean_host, port, "GET", "/management/v1/configureddevices", use_tls=use_tls, timeout=timeout
         )
@@ -81,12 +83,14 @@ def probe_alpaca_server(
         if isinstance(raw_devices, list):
             for dev in raw_devices:
                 if isinstance(dev, dict):
-                    devices.append({
-                        "name": str(dev.get("DeviceName", "Alpaca Device")),
-                        "type": str(dev.get("DeviceType", "Unknown")),
-                        "deviceNumber": int(dev.get("DeviceNumber", 0)),
-                        "uniqueId": str(dev.get("UniqueID", "")),
-                    })
+                    devices.append(
+                        {
+                            "name": str(dev.get("DeviceName", "Alpaca Device")),
+                            "type": str(dev.get("DeviceType", "Unknown")),
+                            "deviceNumber": int(dev.get("DeviceNumber", 0)),
+                            "uniqueId": str(dev.get("UniqueID", "")),
+                        }
+                    )
         return {
             "reachable": True,
             "protocol": "alpaca",

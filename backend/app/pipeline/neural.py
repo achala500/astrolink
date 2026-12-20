@@ -42,7 +42,6 @@ def _detect_cpu_simd_label() -> str:
 
 def _build_starlet_onnx_bytes() -> bytes:
     """Builds an ONNX opset-17 graph for 3-scale Starlet wavelet denoising."""
-    import onnx
     from onnx import TensorProto, helper, numpy_helper
 
     k1d = np.array([1.0, 4.0, 6.0, 4.0, 1.0], dtype=np.float32) / 16.0
@@ -84,38 +83,42 @@ def _build_starlet_onnx_bytes() -> bytes:
         gain = f"gain_{scale_idx}"
         shrunk = f"shrunk_{scale_idx}"
 
-        nodes.extend([
-            helper.make_node("Pad", [inp_name, pads_name], [pad_out], mode="edge"),
-            helper.make_node(
-                "Conv",
-                [pad_out, "b3_kernel"],
-                [conv_out],
-                dilations=[dilation, dilation],
-                kernel_shape=[5, 5],
-            ),
-            helper.make_node("Sub", [inp_name, conv_out], [wav_out]),
-            helper.make_node("Mul", ["sigma", tau_name], [thresh_raw]),
-            helper.make_node("Mul", [thresh_raw, "strength"], [thresh_eff]),
-            helper.make_node("Mul", [thresh_eff, thresh_eff], [thresh_sq]),
-            helper.make_node("Mul", [wav_out, wav_out], [wav_sq]),
-            helper.make_node("Sub", [wav_sq, thresh_sq], [diff_sq]),
-            helper.make_node("Relu", [diff_sq], [num_pos]),
-            helper.make_node("Add", [wav_sq, "eps"], [denom]),
-            helper.make_node("Div", [num_pos, denom], [gain]),
-            helper.make_node("Mul", [wav_out, gain], [shrunk]),
-        ])
+        nodes.extend(
+            [
+                helper.make_node("Pad", [inp_name, pads_name], [pad_out], mode="edge"),
+                helper.make_node(
+                    "Conv",
+                    [pad_out, "b3_kernel"],
+                    [conv_out],
+                    dilations=[dilation, dilation],
+                    kernel_shape=[5, 5],
+                ),
+                helper.make_node("Sub", [inp_name, conv_out], [wav_out]),
+                helper.make_node("Mul", ["sigma", tau_name], [thresh_raw]),
+                helper.make_node("Mul", [thresh_raw, "strength"], [thresh_eff]),
+                helper.make_node("Mul", [thresh_eff, thresh_eff], [thresh_sq]),
+                helper.make_node("Mul", [wav_out, wav_out], [wav_sq]),
+                helper.make_node("Sub", [wav_sq, thresh_sq], [diff_sq]),
+                helper.make_node("Relu", [diff_sq], [num_pos]),
+                helper.make_node("Add", [wav_sq, "eps"], [denom]),
+                helper.make_node("Div", [num_pos, denom], [gain]),
+                helper.make_node("Mul", [wav_out, gain], [shrunk]),
+            ]
+        )
         return conv_out, shrunk
 
     c1, w1_hat = add_starlet_scale("image", "pads_s1", 1, "tau1", 1)
     c2, w2_hat = add_starlet_scale(c1, "pads_s2", 2, "tau2", 2)
     c3, w3_hat = add_starlet_scale(c2, "pads_s3", 4, "tau3", 3)
 
-    nodes.extend([
-        helper.make_node("Add", [c3, w3_hat], ["rec_3"]),
-        helper.make_node("Add", ["rec_3", w2_hat], ["rec_2"]),
-        helper.make_node("Add", ["rec_2", w1_hat], ["rec_1"]),
-        helper.make_node("Clip", ["rec_1", "clip_min", "clip_max"], ["denoised"]),
-    ])
+    nodes.extend(
+        [
+            helper.make_node("Add", [c3, w3_hat], ["rec_3"]),
+            helper.make_node("Add", ["rec_3", w2_hat], ["rec_2"]),
+            helper.make_node("Add", ["rec_2", w1_hat], ["rec_1"]),
+            helper.make_node("Clip", ["rec_1", "clip_min", "clip_max"], ["denoised"]),
+        ]
+    )
 
     graph = helper.make_graph(
         nodes,
@@ -334,7 +337,11 @@ def extract_empirical_psf(gray_f32: np.ndarray, psf_size: int = 15) -> np.ndarra
     valid_stamps: List[np.ndarray] = []
     # Sort brightest first, avoid edge stars
     candidates = sorted(
-        [(float(gray_f32[y, x]), int(y), int(x)) for y, x in zip(ys, xs) if half < y < h - half - 1 and half < x < w - half - 1],
+        [
+            (float(gray_f32[y, x]), int(y), int(x))
+            for y, x in zip(ys, xs)
+            if half < y < h - half - 1 and half < x < w - half - 1
+        ],
         reverse=True,
     )
 

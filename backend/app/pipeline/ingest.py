@@ -156,7 +156,7 @@ def _load_raw(data_or_path: Union[bytes, str, Path]) -> np.ndarray:
                 output_bps=16,
             )
         else:
-            # Standard Bayer mosaic: postprocess with gamma=(1,1), no_auto_bright=True, use_camera_wb=False, output_bps=16
+            # Standard Bayer mosaic: linear gamma=(1,1), no auto-bright, no camera WB, 16-bit output
             rgb_u16 = raw.postprocess(
                 gamma=(1, 1),
                 no_auto_bright=True,

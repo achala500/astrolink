@@ -74,7 +74,7 @@ def generate_synthetic_dataset(
     base_field, _ = generate_synthetic_star_field(height, width, num_stars=80, seed=123)
 
     # 2nd-degree polynomial background light pollution gradient
-    y_norm, x_norm = np.mgrid[-1:1:complex(0, height), -1:1:complex(0, width)]
+    y_norm, x_norm = np.mgrid[-1 : 1 : complex(0, height), -1 : 1 : complex(0, width)]
     gradient = 0.05 + 0.02 * x_norm + 0.015 * y_norm + 0.01 * (x_norm**2) + 0.012 * (y_norm**2)
     gradient = gradient.astype(np.float32)
 
@@ -162,7 +162,10 @@ def run_gates_stage() -> None:
     alert, base, msg = tracker.add_measurement(4.2)
     assert alert is True, "Tracker failed to trigger alert on +40% FWHM expansion!"
     assert tracker.is_alert_active() is True
-    print(f"      RollingFWHMTracker passed: Alert triggered on 4.2px vs baseline {base:.2f}px (+{tracker.last_ratio*100:.1f}%)")
+    print(
+        f"      RollingFWHMTracker passed: Alert triggered on 4.2px vs baseline {base:.2f}px "
+        f"(+{tracker.last_ratio * 100:.1f}%)"
+    )
 
 
 def run_satellites_stage(frames: List[np.ndarray], has_satellite: List[bool]) -> List[np.ndarray]:
@@ -180,7 +183,9 @@ def run_satellites_stage(frames: List[np.ndarray], has_satellite: List[bool]) ->
             print(f"      Frame {i} (Streak Expected): Mask detected {streak_pixel_count} streak pixels.")
         else:
             streak_pixel_count = int(np.sum(mask))
-            assert streak_pixel_count == 0, f"Frame {i} had no satellite but false positives occurred ({streak_pixel_count} px)."
+            assert streak_pixel_count == 0, (
+                f"Frame {i} had no satellite but false positives occurred ({streak_pixel_count} px)."
+            )
             print(f"      Frame {i} (Clean): Mask correctly empty (0 streak pixels).")
 
     return masks
@@ -196,12 +201,14 @@ def run_alignment_stage(frames: List[np.ndarray]) -> List[np.ndarray]:
         warped, H = align_frame(ref_frame, frames[i], return_homography=True)
         aligned_frames.append(warped)
         assert H.shape == (3, 3), f"Invalid homography matrix shape {H.shape}"
-        print(f"      Frame {i} registered cleanly to Frame 0 (H[0,2]={H[0,2]:.2f}, H[1,2]={H[1,2]:.2f}).")
+        print(f"      Frame {i} registered cleanly to Frame 0 (H[0,2]={H[0, 2]:.2f}, H[1,2]={H[1, 2]:.2f}).")
 
     # Cloud occlusion (>40% star drop) rejection test
     cloud_frame = ref_frame.copy()
     rng = np.random.default_rng(999)
-    cloud_frame[:, 140:] = 0.05 + rng.normal(0, 0.005, (cloud_frame.shape[0], cloud_frame.shape[1] - 140)).astype(np.float32)
+    cloud_frame[:, 140:] = 0.05 + rng.normal(0, 0.005, (cloud_frame.shape[0], cloud_frame.shape[1] - 140)).astype(
+        np.float32
+    )
     try:
         align_frame(ref_frame, cloud_frame)
         assert False, "Should have rejected cloud-occluded frame!"
@@ -241,7 +248,9 @@ def run_stacker_stage(aligned_frames: List[np.ndarray], streak_masks: List[np.nd
     # Verify satellite streak rejection
     streak_sample = float(stacked[150, 180])
     assert streak_sample < 0.35, f"Satellite streak was not clipped! Value: {streak_sample:.3f}"
-    print(f"      Satellite streak successfully clipped from final stack (locus value: {streak_sample:.3f} vs raw ~0.90).")
+    print(
+        f"      Satellite streak successfully clipped from final stack (locus value: {streak_sample:.3f} vs raw ~0.90)."
+    )
 
     # Verify SNR noise reduction
     bg_slice_single = aligned_frames[0][10:60, 10:60]
@@ -336,7 +345,9 @@ def aligned_frames_fixture(frames_fixture: List[np.ndarray]) -> List[np.ndarray]
 
 
 @pytest.fixture(scope="module")
-def stacked_image_fixture(aligned_frames_fixture: List[np.ndarray], streak_masks_fixture: List[np.ndarray]) -> np.ndarray:
+def stacked_image_fixture(
+    aligned_frames_fixture: List[np.ndarray], streak_masks_fixture: List[np.ndarray]
+) -> np.ndarray:
     return run_stacker_stage(aligned_frames_fixture, streak_masks_fixture)
 
 
