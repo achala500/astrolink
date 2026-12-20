@@ -42,8 +42,11 @@ logging.basicConfig(
 logger = logging.getLogger("AstroLinkNode")
 
 SUPPORTED_EXTENSIONS = {
-    ".fits", ".fit", ".fts",
-    ".cr2", ".cr3",
+    ".fits",
+    ".fit",
+    ".fts",
+    ".cr2",
+    ".cr3",
     ".nef",
     ".arw",
     ".dng",
@@ -51,8 +54,10 @@ SUPPORTED_EXTENSIONS = {
     ".orf",
     ".rw2",
     ".pef",
-    ".tiff", ".tif",
-    ".jpg", ".jpeg",
+    ".tiff",
+    ".tif",
+    ".jpg",
+    ".jpeg",
     ".png",
     ".webp",
 }
@@ -81,7 +86,7 @@ def discover_server_via_mdns() -> Optional[str]:
             def remove_service(self, zc, type_, name):
                 pass
 
-        browser = ServiceBrowser(zc, "_http._tcp.local.", Listener())
+        _browser = ServiceBrowser(zc, "_http._tcp.local.", Listener())
         time.sleep(2.0)
         zc.close()
 
@@ -114,10 +119,14 @@ def upload_sub_exposure(server_url: str, file_path: Path, pair_code: Optional[st
         filename = file_path.name
 
         body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-            f"Content-Type: application/octet-stream\r\n\r\n"
-        ).encode("utf-8") + file_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+                f"Content-Type: application/octet-stream\r\n\r\n"
+            ).encode("utf-8")
+            + file_bytes
+            + f"\r\n--{boundary}--\r\n".encode("utf-8")
+        )
 
         req = urllib.request.Request(endpoint, data=body, method="POST")
         req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
@@ -125,7 +134,9 @@ def upload_sub_exposure(server_url: str, file_path: Path, pair_code: Optional[st
 
         with urllib.request.urlopen(req, timeout=30.0) as response:
             if response.status in (200, 201):
-                logger.info("Successfully ingested [%s] (%d KB) -> Live Stacking Active", filename, len(file_bytes) // 1024)
+                logger.info(
+                    "Successfully ingested [%s] (%d KB) -> Live Stacking Active", filename, len(file_bytes) // 1024
+                )
                 return True
             else:
                 logger.warning("Server returned HTTP %s for %s", response.status, filename)
@@ -143,11 +154,13 @@ def register_pair_code(server_url: str, pair_code: str) -> None:
     import json
 
     endpoint = f"{server_url.rstrip('/')}/api/pair/join"
-    payload = json.dumps({
-        "code": pair_code,
-        "deviceName": f"{socket.gethostname()} USB Bridge",
-        "deviceKind": "usb_bridge",
-    }).encode("utf-8")
+    payload = json.dumps(
+        {
+            "code": pair_code,
+            "deviceName": f"{socket.gethostname()} USB Bridge",
+            "deviceKind": "usb_bridge",
+        }
+    ).encode("utf-8")
     req = urllib.request.Request(endpoint, data=payload, method="POST")
     req.add_header("Content-Type", "application/json")
     try:
@@ -224,9 +237,7 @@ def run_folder_watch(server_url: str, watch_dir: Path, pair_code: Optional[str] 
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="AstroLink Standalone Camera Node & Multi-OS Field Bridge"
-    )
+    parser = argparse.ArgumentParser(description="AstroLink Standalone Camera Node & Multi-OS Field Bridge")
     parser.add_argument(
         "--server",
         type=str,

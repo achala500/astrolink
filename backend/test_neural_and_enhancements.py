@@ -11,7 +11,6 @@ import socket
 import threading
 import time
 import urllib.parse
-from typing import Tuple
 
 import cv2
 import numpy as np
@@ -129,7 +128,9 @@ def test_deconvolve_stars_tightens_psf_without_amplifying_bg() -> None:
     gray_after = 0.2126 * deconv[:, :, 0] + 0.7152 * deconv[:, :, 1] + 0.0722 * deconv[:, :, 2]
     fwhm_after = compute_fwhm(gray_after[115:142, 115:142])
 
-    assert fwhm_after < fwhm_before, f"Expected tighter FWHM after RL deconvolution ({fwhm_after:.3f} vs {fwhm_before:.3f})"
+    assert fwhm_after < fwhm_before, (
+        f"Expected tighter FWHM after RL deconvolution ({fwhm_after:.3f} vs {fwhm_before:.3f})"
+    )
 
     bg_std_before = float(np.std(gray_before[4:22, 4:22]))
     bg_std_after = float(np.std(gray_after[4:22, 4:22]))
@@ -293,7 +294,14 @@ def test_network_hardware_alpaca_and_indi_probes() -> None:
             routes = {
                 "/management/apiversions": {"Value": [1]},
                 "/management/v1/configureddevices": {
-                    "Value": [{"DeviceName": "EQ6-R Pro Mount", "DeviceType": "Telescope", "DeviceNumber": 0, "UniqueID": "alp-1"}]
+                    "Value": [
+                        {
+                            "DeviceName": "EQ6-R Pro Mount",
+                            "DeviceType": "Telescope",
+                            "DeviceNumber": 0,
+                            "UniqueID": "alp-1",
+                        }
+                    ]
                 },
                 "/api/v1/telescope/0/rightascension": {"Value": 5.588, "ErrorNumber": 0},
                 "/api/v1/telescope/0/declination": {"Value": -5.391, "ErrorNumber": 0},
@@ -333,7 +341,10 @@ def test_network_hardware_alpaca_and_indi_probes() -> None:
         conn, _ = indi_sock.accept()
         with conn:
             conn.recv(1024)
-            conn.sendall(b'<defSwitchVector device="ZWO CCD ASI294MC Pro" name="CONNECTION"/>\n<defNumberVector device="EQMod Mount" name="EQUATORIAL_EOD_COORD"/>\n')
+            conn.sendall(
+                b'<defSwitchVector device="ZWO CCD ASI294MC Pro" name="CONNECTION"/>\n'
+                b'<defNumberVector device="EQMod Mount" name="EQUATORIAL_EOD_COORD"/>\n'
+            )
 
     t_indi = threading.Thread(target=_indi_worker, daemon=True)
     t_indi.start()
@@ -363,7 +374,7 @@ def test_network_hardware_alpaca_and_indi_probes() -> None:
 
 
 def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
-    """Validates health check, calibration upload, pairing, reprocess, auto-enhance, exports, and removal of simulation."""
+    """Validates health check, calibration upload, pairing, reprocess, auto-enhance, exports, and no simulation."""
     with TestClient(app) as client:
         session.reset()
         session.calibration.clear("all")
@@ -382,13 +393,19 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
         pair_code = pair_create.json()["code"]
         assert len(pair_code) == 6
 
-        pair_join = client.post("/api/pair/join", json={"code": pair_code, "deviceName": "iPhone 15 Pro", "deviceKind": "phone"})
+        pair_join = client.post(
+            "/api/pair/join", json={"code": pair_code, "deviceName": "iPhone 15 Pro", "deviceKind": "phone"}
+        )
         assert pair_join.status_code == 200
         assert pair_join.json()["devices"][0]["name"] == "iPhone 15 Pro"
 
         # 2. Calibration Bank Upload & Status
         dark_bytes = _encode_png_bytes(np.full((240, 240, 3), 0.02, dtype=np.float32))
-        cal_up = client.post("/api/calibration/upload", params={"frame_type": "dark"}, files={"file": ("dark_1.png", dark_bytes, "image/png")})
+        cal_up = client.post(
+            "/api/calibration/upload",
+            params={"frame_type": "dark"},
+            files={"file": ("dark_1.png", dark_bytes, "image/png")},
+        )
         assert cal_up.status_code == 200
         assert cal_up.json()["calibration"]["darkCount"] == 1
 
@@ -405,7 +422,10 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
             assert r.status_code == 200, r.text
 
         # 4. Save Metadata -> check FITS headers include OBJECT / FOCALLEN / RA / DEC
-        meta_resp = client.post("/api/session/metadata", json={"objectName": "M42 Orion", "raHours": 5.588, "decDeg": -5.391, "focalLengthMm": 135.0})
+        meta_resp = client.post(
+            "/api/session/metadata",
+            json={"objectName": "M42 Orion", "raHours": 5.588, "decDeg": -5.391, "focalLengthMm": 135.0},
+        )
         assert meta_resp.status_code == 200
 
         # 5. Auto-Enhance & Non-Destructive GHS Reprocess
@@ -413,14 +433,17 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
         assert auto_resp.status_code == 200
         assert auto_resp.json()["preview"].startswith("data:image/webp;base64,")
 
-        reproc = client.post("/api/reprocess", json={
-            "stretchMode": "ghs",
-            "ghsD": 3.8,
-            "starReduction": 0.25,
-            "waveletSharpen": 0.2,
-            "contrast": 0.15,
-            "toneCurve": [[0.0, 0.0], [0.5, 0.65], [1.0, 1.0]],
-        })
+        reproc = client.post(
+            "/api/reprocess",
+            json={
+                "stretchMode": "ghs",
+                "ghsD": 3.8,
+                "starReduction": 0.25,
+                "waveletSharpen": 0.2,
+                "contrast": 0.15,
+                "toneCurve": [[0.0, 0.0], [0.5, 0.65], [1.0, 1.0]],
+            },
+        )
         assert reproc.status_code == 200
         assert reproc.json()["telemetry"]["neuralProvider"] == neural_engine.provider_name
 
@@ -428,6 +451,7 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
         fits_resp = client.get("/api/export", params={"format": "fits"})
         assert fits_resp.status_code == 200
         from astropy.io import fits
+
         with io.BytesIO(fits_resp.content) as buf:
             with fits.open(buf) as hdul:
                 hdr = hdul[0].header

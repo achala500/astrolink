@@ -152,9 +152,7 @@ def apply_ghs_stretch(
 
     if img.ndim == 3:
         lum = (
-            0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2]
-            if img.shape[2] >= 3
-            else img[:, :, 0]
+            0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2] if img.shape[2] >= 3 else img[:, :, 0]
         ).astype(np.float32)
         med = float(np.median(lum))
         mad = float(np.median(np.abs(lum - med)))
@@ -215,7 +213,13 @@ def apply_tone_curve(img_f32: np.ndarray, points: Any) -> np.ndarray:
     """Evaluates a monotonic PCHIP spline tone curve over 256 LUT knots."""
     pts = _sanitize_curve_points(points)
     # Identity shortcut
-    if len(pts) == 2 and abs(pts[0][0]) < 1e-4 and abs(pts[0][1]) < 1e-4 and abs(pts[1][0] - 1.0) < 1e-4 and abs(pts[1][1] - 1.0) < 1e-4:
+    if (
+        len(pts) == 2
+        and abs(pts[0][0]) < 1e-4
+        and abs(pts[0][1]) < 1e-4
+        and abs(pts[1][0] - 1.0) < 1e-4
+        and abs(pts[1][1] - 1.0) < 1e-4
+    ):
         return img_f32
 
     interp = PchipInterpolator(pts[:, 0], pts[:, 1], extrapolate=True)
@@ -266,7 +270,7 @@ def apply_photographic_grading(rgb_u8: np.ndarray, settings: Dict[str, Any]) -> 
 
     exposure_ev = float(np.clip(settings.get("exposure", 0.0), -2.5, 2.5))
     if abs(exposure_ev) > 1e-4:
-        work = np.clip(work * (2.0 ** exposure_ev), 0.0, 1.0)
+        work = np.clip(work * (2.0**exposure_ev), 0.0, 1.0)
 
     # 2. Color Balance (Temperature, Tint, Channel Gains, Palette)
     if work.ndim == 3 and work.shape[2] >= 3:

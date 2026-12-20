@@ -37,7 +37,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.app.hardware.intervalometer import CameraIntervalometer
 from backend.app.hardware.tether import CapturedFrame, GPhotoTetherDaemon
-from backend.app.main import app, intervalometer, session, ws_manager
+from backend.app.main import app, session
 from backend.app.pipeline.ingest import load_universal_frame
 
 
@@ -191,9 +191,9 @@ def test_captive_portal_bypass(client: TestClient) -> None:
     """Verifies all captive portal bypass endpoints return HTTP 204 No Content."""
     endpoints = [
         "/hotspot-detect.html",  # Apple iOS / macOS
-        "/canonical.html",       # Android captive portal probe
-        "/generate_204",         # Google connectivity check
-        "/ncsi.txt",             # Windows NCSI probe
+        "/canonical.html",  # Android captive portal probe
+        "/generate_204",  # Google connectivity check
+        "/ncsi.txt",  # Windows NCSI probe
     ]
 
     for path in endpoints:
@@ -282,12 +282,14 @@ def test_websocket_commands(client: TestClient) -> None:
         assert init_msg["type"] == "telemetry"
 
         # Command 1: START_SEQUENCE
-        ws.send_json({
-            "command": "START_SEQUENCE",
-            "exposure_seconds": 0.1,
-            "frame_count": 2,
-            "delay_seconds": 2.0,
-        })
+        ws.send_json(
+            {
+                "command": "START_SEQUENCE",
+                "exposure_seconds": 0.1,
+                "frame_count": 2,
+                "delay_seconds": 2.0,
+            }
+        )
         resp_start = _receive_websocket_msg(ws, "command_response")
         assert resp_start["command"] == "START_SEQUENCE"
         assert resp_start["success"] is True
@@ -320,13 +322,17 @@ def test_upload_universal_formats(client: TestClient) -> None:
 
     # Upload FITS frame 1 (becomes reference frame)
     fits_bytes_1 = create_synthetic_frame_bytes(seed=10, shift=(0.0, 0.0), format_="fits")
-    resp_fits_1 = client.post("/api/upload", files={"file": ("target_01.fits", fits_bytes_1, "application/octet-stream")})
+    resp_fits_1 = client.post(
+        "/api/upload", files={"file": ("target_01.fits", fits_bytes_1, "application/octet-stream")}
+    )
     assert resp_fits_1.status_code == 200, resp_fits_1.text
     assert resp_fits_1.json()["telemetry"]["stackCount"] == 1
 
     # Upload FITS frame 2 (consecutive sub-exposure with tracking drift)
     fits_bytes_2 = create_synthetic_frame_bytes(seed=10, shift=(3.5, -2.0), format_="fits")
-    resp_fits_2 = client.post("/api/upload", files={"file": ("target_02.fits", fits_bytes_2, "application/octet-stream")})
+    resp_fits_2 = client.post(
+        "/api/upload", files={"file": ("target_02.fits", fits_bytes_2, "application/octet-stream")}
+    )
     assert resp_fits_2.status_code == 200, resp_fits_2.text
     data2 = resp_fits_2.json()
     assert data2["telemetry"]["stackCount"] == 2

@@ -8,7 +8,6 @@ immediately read into RAM buffers and passed to the ingestion queue.
 from __future__ import annotations
 
 import logging
-import os
 import queue
 import shutil
 import subprocess  # nosec B404
@@ -176,7 +175,18 @@ fi
                 for entry in self.watch_dir.iterdir():
                     if entry.is_file() and not entry.name.startswith("."):
                         suffix = entry.suffix.lower()
-                        if suffix in (".cr2", ".cr3", ".nef", ".arw", ".dng", ".jpg", ".jpeg", ".tif", ".tiff", ".fits"):
+                        if suffix in (
+                            ".cr2",
+                            ".cr3",
+                            ".nef",
+                            ".arw",
+                            ".dng",
+                            ".jpg",
+                            ".jpeg",
+                            ".tif",
+                            ".tiff",
+                            ".fits",
+                        ):
                             if entry not in seen_files:
                                 # Ensure file is completely written (stable size)
                                 try:

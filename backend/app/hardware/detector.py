@@ -15,14 +15,13 @@ Identifies:
 from __future__ import annotations
 
 import logging
-import os
 import re
 import shutil
 import subprocess  # nosec B404
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 logger = logging.getLogger("astrolink.detector")
 
@@ -162,6 +161,7 @@ class CameraDetector:
                 timeout=6,
             )
             import json
+
             if res.stdout.strip():
                 try:
                     data = json.loads(res.stdout)
@@ -258,6 +258,7 @@ class CameraDetector:
         if sys.platform == "win32":
             # Check drive letters D: through Z:
             import string
+
             for letter in string.ascii_uppercase[3:]:
                 possible_roots.append(Path(f"{letter}:/"))
         elif sys.platform.startswith("linux"):

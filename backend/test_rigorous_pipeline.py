@@ -13,18 +13,14 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
-import pytest
 
-from backend.app.pipeline.alignment import FrameRejectedError, align_frame
 from backend.app.pipeline.gates import (
     RollingFWHMTracker,
     check_star_eccentricity,
-    compute_fwhm,
 )
 from backend.app.pipeline.gradient import remove_background_gradient
 from backend.app.pipeline.satellites import detect_satellite_streaks
 from backend.app.pipeline.stacker import WelfordStacker
-from backend.app.pipeline.stretch import auto_stretch
 
 
 def _generate_synthetic_sky(
@@ -46,7 +42,7 @@ def _generate_synthetic_sky(
     y_pos = rng.uniform(30, h - 30, num_stars) + shift_y
     fluxes = rng.uniform(0.3, 1.0, num_stars)
 
-    two_s2 = 2.0 * (fwhm_sigma ** 2)
+    two_s2 = 2.0 * (fwhm_sigma**2)
     for x0, y0, flux in zip(x_pos, y_pos, fluxes):
         if 5 <= x0 < w - 5 and 5 <= y0 < h - 5:
             r2 = (x_grid - x0) ** 2 + (y_grid - y0) ** 2
