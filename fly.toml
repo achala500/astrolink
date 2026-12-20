@@ -5,6 +5,9 @@ primary_region = "iad"
 [build]
   dockerfile = "Dockerfile"
 
+[env]
+  ASTROLINK_ENABLE_NETWORK_HARDWARE = "false"
+
 [http_service]
   internal_port = 8080
   force_https = true

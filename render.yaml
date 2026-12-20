@@ -12,4 +12,6 @@ services:
         value: 8080
       - key: PYTHONUNBUFFERED
         value: "1"
+      - key: ASTROLINK_ENABLE_NETWORK_HARDWARE
+        value: "false"
     autoDeploy: true
