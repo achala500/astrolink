@@ -30,6 +30,7 @@ import {
   raDecToAltAz,
 } from '../utils/astronomy';
 import { soundEngine } from '../utils/audio';
+import { authFetch } from '../utils/authClient';
 
 const SITE_PRESETS = [
   { label: 'Mauna Kea, HI', lat: 19.8207, lon: -155.4681 },
@@ -524,7 +525,7 @@ export default function SkyMapView({
     if (!selectedTarget) return;
     soundEngine.playClick();
     try {
-      const res = await fetch(`${backendUrl || ''}/api/hardware/mount/slew`, {
+      const res = await authFetch(`${backendUrl || ''}/api/hardware/mount/slew`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ raHours: selectedTarget.ra, decDeg: selectedTarget.dec }),

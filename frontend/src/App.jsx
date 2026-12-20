@@ -5,6 +5,13 @@ import SkyMapView from './components/SkyMapView';
 import PhoneCameraCapture from './components/PhoneCameraCapture';
 import { LocalAstroEngine, DEFAULT_LOCAL_RENDER_SETTINGS } from './utils/localAstroEngine';
 import { soundEngine } from './utils/audio';
+import {
+  AUTH_CHANGED_EVENT,
+  authFetch,
+  bootstrapTokenFromLocation,
+  requestWsTicket,
+} from './utils/authClient';
+import { auth, isFirebaseConfigured, onAuthStateChanged } from './config/firebase';
 
 const BACKEND_STORAGE_KEY = 'astrolink_backend_url';
 
@@ -19,7 +26,9 @@ function resolveInitialQueryParams() {
 }
 
 export default function App() {
+  bootstrapTokenFromLocation();
   const initialParams = resolveInitialQueryParams();
+  const [authRevision, setAuthRevision] = useState(0);
 
   // Active View: 'editorial' | 'studio' | 'skymap' | 'camera'
   const [activeView, setActiveView] = useState(() => {
@@ -132,6 +141,22 @@ export default function App() {
     return `${wsProto}//${window.location.host}/ws`;
   }, [httpUrl, customBackendUrl]);
 
+  // Reconnect WebSocket and refresh status whenever Firebase or local auth credentials change
+  useEffect(() => {
+    const bumpAuth = () => setAuthRevision((v) => v + 1);
+    window.addEventListener(AUTH_CHANGED_EVENT, bumpAuth);
+    let unsubscribeFirebase = null;
+    if (isFirebaseConfigured && auth) {
+      unsubscribeFirebase = onAuthStateChanged(auth, () => {
+        bumpAuth();
+      });
+    }
+    return () => {
+      window.removeEventListener(AUTH_CHANGED_EVENT, bumpAuth);
+      if (unsubscribeFirebase) unsubscribeFirebase();
+    };
+  }, []);
+
   // Connect Backend WebSocket only when NOT running in standalone static HTTPS mode
   useEffect(() => {
     if (isStandalone) {
@@ -139,9 +164,9 @@ export default function App() {
     }
 
     let unmounted = false;
-    const wsUrl = resolveWsUrl();
+    const baseWsUrl = resolveWsUrl();
 
-    const openSocket = () => {
+    const openSocket = async () => {
       if (
         unmounted ||
         (wsRef.current &&
@@ -149,6 +174,16 @@ export default function App() {
       ) {
         return;
       }
+
+      const ticket = await requestWsTicket(httpUrl);
+      if (unmounted) return;
+      if (!ticket) {
+        setIsConnected(false);
+        return;
+      }
+
+      const separator = baseWsUrl.includes('?') ? '&' : '?';
+      const wsUrl = `${baseWsUrl}${separator}ticket=${encodeURIComponent(ticket)}`;
 
       try {
         const socket = new WebSocket(wsUrl);
@@ -201,10 +236,10 @@ export default function App() {
           socket.close();
         };
 
-        socket.onclose = () => {
+        socket.onclose = (event) => {
           setIsConnected(false);
           wsRef.current = null;
-          if (!unmounted) {
+          if (!unmounted && event.code !== 1008) {
             const backoff = Math.min(1000 * Math.pow(2, reconnectAttemptRef.current), 8000);
             reconnectAttemptRef.current += 1;
             reconnectTimeoutRef.current = setTimeout(openSocket, backoff);
@@ -224,23 +259,23 @@ export default function App() {
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [isStandalone, resolveWsUrl]);
+  }, [isStandalone, resolveWsUrl, httpUrl, authRevision]);
 
   // Initial /api/status fetch when backend active
   useEffect(() => {
     if (isStandalone) return;
-    fetch(`${httpUrl}/api/status`)
+    authFetch(`${httpUrl}/api/status`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data) setTelemetry((prev) => ({ ...prev, ...data }));
       })
       .catch(() => {});
-  }, [httpUrl, isStandalone]);
+  }, [httpUrl, isStandalone, authRevision]);
 
   // Register QR-paired phone automatically when landing via ?mode=phone-camera&pair=CODE
   useEffect(() => {
     if (isStandalone || !initialParams.pair) return;
-    fetch(`${httpUrl}/api/pair/join`, {
+    authFetch(`${httpUrl}/api/pair/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -249,7 +284,7 @@ export default function App() {
         deviceKind: 'phone',
       }),
     }).catch(() => {});
-  }, [httpUrl, isStandalone, initialParams.pair]);
+  }, [httpUrl, isStandalone, initialParams.pair, authRevision]);
 
   // Screen Wake Lock API for uninterrupted observing nights
   useEffect(() => {
@@ -372,7 +407,7 @@ export default function App() {
       }
 
       try {
-        const res = await fetch(`${httpUrl}/api/reprocess`, {
+        const res = await authFetch(`${httpUrl}/api/reprocess`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch),
@@ -404,7 +439,7 @@ export default function App() {
     }
 
     try {
-      const res = await fetch(`${httpUrl}/api/auto-enhance`, { method: 'POST' });
+      const res = await authFetch(`${httpUrl}/api/auto-enhance`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         if (data.telemetry) setTelemetry(data.telemetry);
@@ -451,7 +486,7 @@ export default function App() {
       const formData = new FormData();
       formData.append('file', file);
       if (frameType !== 'light') {
-        const r = await fetch(`${httpUrl}/api/calibration/upload?frame_type=${frameType}`, {
+        const r = await authFetch(`${httpUrl}/api/calibration/upload?frame_type=${frameType}`, {
           method: 'POST',
           body: formData,
         });
@@ -465,7 +500,7 @@ export default function App() {
 
       const qp = new URLSearchParams({ exposure_seconds: String(expSeconds || 15) });
       if (pairCode) qp.set('pair_code', pairCode);
-      const r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, { method: 'POST', body: formData });
+      const r = await authFetch(`${httpUrl}/api/upload?${qp.toString()}`, { method: 'POST', body: formData });
       if (r.ok) {
         const data = await r.json();
         if (data.telemetry) setTelemetry(data.telemetry);
@@ -510,7 +545,7 @@ export default function App() {
         return;
       }
       try {
-        const r = await fetch(`${httpUrl}/api/calibration/clear`, {
+        const r = await authFetch(`${httpUrl}/api/calibration/clear`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ frame_type: frameType }),
@@ -587,7 +622,7 @@ export default function App() {
       }));
       if (isStandalone) return;
       try {
-        await fetch(`${httpUrl}/api/session/metadata`, {
+        await authFetch(`${httpUrl}/api/session/metadata`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(metaPatch),
@@ -612,7 +647,7 @@ export default function App() {
         return;
       }
       try {
-        const res = await fetch(`${httpUrl}/api/inspect/star?x=${Math.round(x)}&y=${Math.round(y)}`);
+        const res = await authFetch(`${httpUrl}/api/inspect/star?x=${Math.round(x)}&y=${Math.round(y)}`);
         if (res.ok) setStarPsf(await res.json());
       } catch {
         setStarPsf(null);
@@ -633,7 +668,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`${httpUrl}/api/preview/reference?t=${Date.now()}`);
+      const res = await authFetch(`${httpUrl}/api/preview/reference?t=${Date.now()}`);
       if (res.ok) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);

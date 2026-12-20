@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, KeyRound, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import { authFetch } from '../utils/authClient';
 
 // Repository example offline Ed25519 lifetime key from example_license.key
 const EXAMPLE_LIFETIME_KEY =
@@ -15,7 +16,7 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
   useEffect(() => {
     if (!isOpen) return undefined;
     let cancelled = false;
-    fetch(`${backendUrl || ''}/api/license`)
+    authFetch(`${backendUrl || ''}/api/license`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data) {
@@ -39,11 +40,15 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
     soundEngine.playClick();
 
     try {
-      const res = await fetch(`${backendUrl || ''}/api/license/activate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: clean }),
-      });
+      const res = await authFetch(
+        `${backendUrl || ''}/api/license/activate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: clean }),
+        },
+        { admin: true }
+      );
       const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.detail || 'Invalid Ed25519 signature.');
@@ -64,11 +69,17 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
     setBusy(true);
     soundEngine.playClick();
     try {
-      const res = await fetch(`${backendUrl || ''}/api/license/deactivate`, { method: 'POST' });
+      const res = await authFetch(
+        `${backendUrl || ''}/api/license/deactivate`,
+        { method: 'POST' },
+        { admin: true }
+      );
       const data = await res.json();
       if (res.ok) {
         setLicenseStatus(data.license);
         if (onLicenseUpdated) onLicenseUpdated(data.license);
+      } else {
+        setErrorMsg(data.detail || 'Administrator authorization required.');
       }
     } finally {
       setBusy(false);
