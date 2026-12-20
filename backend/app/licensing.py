@@ -24,12 +24,10 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 logger = logging.getLogger("astrolink.licensing")
 
 # Master hardcoded 32-byte Ed25519 public key (hex-encoded)
-# Used exclusively for in-binary offline verification
-MASTER_PUBLIC_KEY_HEX: str = "1658de0da16562b43a7afbf9fa6e84589ce1c28b260259640dbb17001a4b7dd0"
-
-# Optional private key for offline key-generation/minting tools and testing
-# In a secure SaaS environment, this key resides solely in the licensing server.
-_MASTER_PRIVATE_KEY_HEX: str = "c0da84c7fc6f83c8acc46e4b95150f60c267e4f1e0ceffcdf460be0ed9f2c0fd"
+# Used exclusively for in-binary offline verification.
+# The corresponding private signing key is managed outside source control
+# (e.g., secret manager or offline HSM) and must never be committed here.
+MASTER_PUBLIC_KEY_HEX: str = "79936bd09c620b280b5f4152061348d69bb2d5b7501f8b0ad8dd76c059f548ec"
 
 # Community Trial frame limit for unverified instances
 UNVERIFIED_FRAME_LIMIT: int = 10
@@ -214,13 +212,19 @@ def mint_license(
         licensee: Full name or callsign of the astronomer.
         tier: License tier ("lifetime", "field_pro", etc.).
         issued_at: Optional ISO timestamp.
-        private_key_hex: 32-byte Ed25519 private key in hex. Uses master key if None.
+        private_key_hex: Mandatory 32-byte Ed25519 private key in hex.
 
     Returns:
         Base64-encoded license key string ready for offline deployment.
+
+    Raises:
+        ValueError: If private_key_hex is not provided or is empty.
     """
-    priv_hex = private_key_hex or _MASTER_PRIVATE_KEY_HEX
-    priv_bytes = bytes.fromhex(priv_hex)
+    if not private_key_hex or not private_key_hex.strip():
+        raise ValueError(
+            "private_key_hex is required to mint a license; no default signing key is embedded."
+        )
+    priv_bytes = bytes.fromhex(private_key_hex.strip())
     private_key = ed25519.Ed25519PrivateKey.from_private_bytes(priv_bytes)
 
     # Canonical message format
@@ -347,7 +351,19 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "mint":
         name = sys.argv[2] if len(sys.argv) > 2 else "Dark Sky Explorer"
         tier_arg = sys.argv[3] if len(sys.argv) > 3 else "lifetime"
-        minted_key = mint_license(name, tier_arg)
+        signing_key_hex = (
+            sys.argv[4]
+            if len(sys.argv) > 4
+            else os.environ.get("ASTROLINK_SIGNING_PRIVATE_KEY_HEX")
+        )
+        if not signing_key_hex or not signing_key_hex.strip():
+            print(
+                "Error: Ed25519 private signing key is required. "
+                "Provide it as the 4th argument or set ASTROLINK_SIGNING_PRIVATE_KEY_HEX.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        minted_key = mint_license(name, tier_arg, private_key_hex=signing_key_hex.strip())
         print("\n================ AstroLink Master Key Minter ================")
         print(f"Licensee: {name}")
         print(f"Tier:     {tier_arg}")
@@ -361,4 +377,7 @@ if __name__ == "__main__":
         print(json.dumps(res.to_dict(), indent=2))
         sys.exit(0)
 
-    print("Usage: python -m backend.app.licensing [mint <name> <tier> | verify <key>]")
+    print(
+        "Usage: python -m backend.app.licensing "
+        "[mint <name> <tier> <private_key_hex> | verify <key>]"
+    )

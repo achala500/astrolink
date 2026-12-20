@@ -1,10 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, KeyRound, X, CheckCircle2, Sparkles } from 'lucide-react';
+import { ShieldCheck, KeyRound, X, CheckCircle2 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
-
-// Repository example offline Ed25519 lifetime key from example_license.key
-const EXAMPLE_LIFETIME_KEY =
-  'eyJsaWNlbnNlZSI6IkFzdHJvTGluayBGaWVsZCBFeHBsb3JlciIsInRpZXIiOiJsaWZldGltZSIsInNpZ25hdHVyZSI6Ik9zVUZZSURSdnpvd1hESVlNb3ZhU3FPUG4rWllPQ1M1S0Q2em5Id1FvS0thT1B1WVJYVXNRTXYzVW1yeU1EeDFudkNmQjRsZzJkbmNmaDBNdUwvUUNBPT0ifQ==';
 
 export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, onLicenseUpdated }) {
   const [licenseStatus, setLicenseStatus] = useState(null);
@@ -162,19 +158,6 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
               >
                 <ShieldCheck className="w-3.5 h-3.5 inline mr-1.5" />
                 Verify Offline
-              </button>
-              <button
-                id="license-load-example"
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setKeyInput(EXAMPLE_LIFETIME_KEY);
-                }}
-                className="px-3 h-10 rounded-xl border border-white/15 hover:bg-white/5 text-xs flex items-center gap-1"
-                title="Paste Demo Key Format"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Paste Key</span>
               </button>
             </div>
           </div>
