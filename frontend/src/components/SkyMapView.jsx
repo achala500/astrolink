@@ -468,6 +468,19 @@ export default function SkyMapView({
     return () => window.removeEventListener('resize', draw);
   }, [isCrimson, allTargets, selectedId, viewCenter, zoom, site.lat, site.lon, obsDate, moon, fov, activeLens]);
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+
+    const handleWheel = (e) => {
+      e.preventDefault();
+      setZoom((z) => Math.max(0.75, Math.min(4.8, z * (e.deltaY < 0 ? 1.12 : 0.89))));
+    };
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, []);
+
   const handleCanvasPointerDown = (e) => {
     dragRef.current = {
       active: true,
@@ -554,10 +567,6 @@ export default function SkyMapView({
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
-          onWheel={(e) => {
-            e.preventDefault();
-            setZoom((z) => Math.max(0.75, Math.min(4.8, z * (e.deltaY < 0 ? 1.12 : 0.89))));
-          }}
           className="w-full h-full block cursor-grab active:cursor-grabbing"
         />
 
