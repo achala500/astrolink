@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any, List, Optional, Tuple, Union
+from typing import Any
 
 import cv2
 import numpy as np
@@ -105,7 +105,7 @@ def _extract_subpixel_centroids(gray_f32: np.ndarray, max_stars: int = 55) -> np
         reverse=True,
     )
 
-    centroids: List[Tuple[float, float]] = []
+    centroids: list[tuple[float, float]] = []
     win = 4
     yy_rel, xx_rel = np.mgrid[-win : win + 1, -win : win + 1]
     xx_rel_f = xx_rel.astype(np.float64)
@@ -130,7 +130,7 @@ def _build_triangle_invariants(
     centroids: np.ndarray,
     img_diag: float,
     max_stars_for_tri: int = 24,
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Builds scale/rotation-invariant triangle ratios (L2/L1, L3/L1) and ordered vertex indices."""
     pts = centroids[:max_stars_for_tri]
     n = len(pts)
@@ -140,8 +140,8 @@ def _build_triangle_invariants(
     min_len = max(12.0, 0.03 * img_diag)
     max_len = 0.72 * img_diag
 
-    invariants: List[Tuple[float, float]] = []
-    tri_vertices: List[Tuple[int, int, int]] = []
+    invariants: list[tuple[float, float]] = []
+    tri_vertices: list[tuple[int, int, int]] = []
 
     for i, j, k in combinations(range(n), 3):
         d_jk = float(np.hypot(*(pts[j] - pts[k])))
@@ -179,14 +179,14 @@ def _build_triangle_invariants(
 class ReferenceAnchor:
     """Cached astrometric & feature representation of the reference frame."""
 
-    shape: Tuple[int, ...]
+    shape: tuple[int, ...]
     gray_u8: np.ndarray
     n_stars: int
     centroids: np.ndarray
-    tri_tree: Optional[cKDTree]
+    tri_tree: cKDTree | None
     tri_vertices: np.ndarray
-    orb_kp: Tuple[Any, ...]
-    orb_desc: Optional[np.ndarray]
+    orb_kp: tuple[Any, ...]
+    orb_desc: np.ndarray | None
 
 
 def build_reference_anchor(ref_frame: np.ndarray, max_features: int = 1500) -> ReferenceAnchor:
@@ -220,7 +220,7 @@ def _try_asterism_alignment(
     anchor: ReferenceAnchor,
     new_gray_f32: np.ndarray,
     min_inliers: int = 8,
-) -> Optional[np.ndarray]:
+) -> np.ndarray | None:
     """Attempts fast geometric triangle asterism alignment returning 3x3 Homography or None."""
     if anchor.tri_tree is None or len(anchor.centroids) < 6:
         return None
@@ -253,8 +253,8 @@ def _try_asterism_alignment(
             votes[int(new_tri[k]), int(ref_tri[k])] += 1
 
     # Extract mutual-best / strong star pairs
-    src_list: List[np.ndarray] = []
-    dst_list: List[np.ndarray] = []
+    src_list: list[np.ndarray] = []
+    dst_list: list[np.ndarray] = []
     used_ref: set[int] = set()
 
     for ni in range(n_new):
@@ -288,14 +288,14 @@ def _try_asterism_alignment(
 
 
 def align_frame(
-    ref_frame: Union[np.ndarray, ReferenceAnchor],
+    ref_frame: np.ndarray | ReferenceAnchor,
     new_frame: np.ndarray,
     max_features: int = 1500,
     min_matches: int = 10,
     max_star_drop_ratio: float = 0.40,
     return_homography: bool = False,
     return_footprint: bool = False,
-) -> Union[np.ndarray, Tuple[Any, ...]]:
+) -> np.ndarray | tuple[Any, ...]:
     """Aligns new_frame to ref_frame using cached Triangle Asterisms + ORB fallback.
 
     Warps with Lanczos-4 sub-pixel resampling (ringing-clamped) and optionally returns

@@ -11,7 +11,6 @@ import socket
 import threading
 import time
 import urllib.parse
-from typing import Tuple
 
 import cv2
 import numpy as np

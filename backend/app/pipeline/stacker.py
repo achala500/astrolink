@@ -8,7 +8,6 @@ satellite streak mask exclusion, and warped border footprint masking.
 from __future__ import annotations
 
 import sys
-from typing import Optional, Tuple
 
 import numpy as np
 
@@ -22,7 +21,7 @@ class WelfordStacker:
 
     def __init__(
         self,
-        shape: Optional[Tuple[int, ...]] = None,
+        shape: tuple[int, ...] | None = None,
         dtype: np.dtype = np.float32,
         sigma_clip: float = 2.5,
         min_samples_for_clip: int = 3,
@@ -34,10 +33,10 @@ class WelfordStacker:
         self.sigma_clip = float(sigma_clip)
         self.min_samples_for_clip = int(min_samples_for_clip)
 
-        self.mean: Optional[np.ndarray] = None
-        self.m2: Optional[np.ndarray] = None
-        self.counts: Optional[np.ndarray] = None
-        self.weight_sum: Optional[np.ndarray] = None
+        self.mean: np.ndarray | None = None
+        self.m2: np.ndarray | None = None
+        self.counts: np.ndarray | None = None
+        self.weight_sum: np.ndarray | None = None
         self.total_frames_processed: int = 0
         self.last_clipped_pixels: int = 0
         self.last_weight: float = 1.0
@@ -45,7 +44,7 @@ class WelfordStacker:
         if shape is not None:
             self._init_buffers(shape)
 
-    def _init_buffers(self, shape: Tuple[int, ...]) -> None:
+    def _init_buffers(self, shape: tuple[int, ...]) -> None:
         """Allocates running state arrays in-place."""
         self.shape = shape
         self.mean = np.zeros(shape, dtype=self.dtype)
@@ -70,9 +69,9 @@ class WelfordStacker:
     def add_frame(
         self,
         frame: np.ndarray,
-        mask: Optional[np.ndarray] = None,
+        mask: np.ndarray | None = None,
         weight: float = 1.0,
-        footprint: Optional[np.ndarray] = None,
+        footprint: np.ndarray | None = None,
     ) -> int:
         """Accumulates a single sub-exposure using West's weighted online recurrence.
 

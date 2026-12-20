@@ -24,7 +24,6 @@ import io
 import sys
 import time
 from pathlib import Path
-from typing import List, Tuple
 
 import cv2
 import numpy as np
@@ -46,7 +45,7 @@ def create_synthetic_frame_bytes(
     height: int = 512,
     num_stars: int = 60,
     seed: int = 42,
-    shift: Tuple[float, float] = (0.0, 0.0),
+    shift: tuple[float, float] = (0.0, 0.0),
     format_: str = "jpg",
 ) -> bytes:
     """Generates synthetic starry frame encoded as byte buffer with realistic tracking drift."""
@@ -212,7 +211,7 @@ def test_captive_portal_bypass(client: TestClient) -> None:
 
 def test_camera_intervalometer_lifecycle() -> None:
     """Verifies CameraIntervalometer connection, sequence start, delay enforcement, and stop."""
-    captured: List[Tuple[str, float]] = []
+    captured: list[tuple[str, float]] = []
 
     def on_frame(data: bytes, filename: str, exposure: float) -> None:
         captured.append((filename, exposure))
@@ -372,7 +371,7 @@ def test_export_16bit_tiff_after_stack(client: TestClient) -> None:
 
 def test_hardware_tether_daemon() -> None:
     """Verifies GPhotoTetherDaemon USB tethering background worker."""
-    received: List[CapturedFrame] = []
+    received: list[CapturedFrame] = []
 
     daemon = GPhotoTetherDaemon(on_frame_callback=lambda f: received.append(f), simulate=True)
     daemon.start()

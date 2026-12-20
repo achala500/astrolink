@@ -10,7 +10,8 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -28,9 +29,9 @@ class CameraIntervalometer:
 
     def __init__(
         self,
-        on_frame_captured: Optional[Callable[[bytes, str, float], None]] = None,
+        on_frame_captured: Callable[[bytes, str, float], None] | None = None,
         simulate: bool = False,
-        on_sequence_finished: Optional[Callable[[], None]] = None,
+        on_sequence_finished: Callable[[], None] | None = None,
     ):
         """Initializes the intervalometer.
 
@@ -49,11 +50,11 @@ class CameraIntervalometer:
         self._is_connected: bool = False
         self._is_running: bool = False
         self._stop_event = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
 
         self.current_frame: int = 0
         self.total_frames: int = 0
-        self.last_error: Optional[str] = None
+        self.last_error: str | None = None
 
         try:
             import gphoto2 as gp
@@ -136,8 +137,8 @@ class CameraIntervalometer:
         self,
         exposure_seconds: float,
         bulb_mode: bool,
-        iso: Optional[Any],
-    ) -> Optional[bytes]:
+        iso: Any | None,
+    ) -> bytes | None:
         """Executes a single hardware exposure when gphoto2 camera is ready."""
         if self.camera_mode != "gphoto2" or self.camera is None or self._gp is None:
             return None
@@ -183,7 +184,7 @@ class CameraIntervalometer:
         exposure_seconds: float,
         frame_count: int,
         delay_seconds: float,
-        iso: Optional[Any],
+        iso: Any | None,
         bulb_mode: bool,
     ) -> None:
         """Worker thread executing the intervalometer loop without ever fabricating data."""
@@ -262,7 +263,7 @@ class CameraIntervalometer:
         exposure_seconds: float,
         frame_count: int,
         delay_seconds: float = 2.0,
-        iso: Optional[Any] = None,
+        iso: Any | None = None,
         bulb_mode: bool = False,
     ) -> bool:
         """Spawns background exposure sequence thread."""

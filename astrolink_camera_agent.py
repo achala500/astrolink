@@ -32,7 +32,6 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Optional
 
 logging.basicConfig(
     level=logging.INFO,
@@ -58,7 +57,7 @@ SUPPORTED_EXTENSIONS = {
 }
 
 
-def discover_server_via_mdns() -> Optional[str]:
+def discover_server_via_mdns() -> str | None:
     """Attempts to discover astrolink.local:8080 via mDNS."""
     try:
         from zeroconf import ServiceBrowser, Zeroconf
@@ -102,7 +101,7 @@ def discover_server_via_mdns() -> Optional[str]:
     return None
 
 
-def upload_sub_exposure(server_url: str, file_path: Path, pair_code: Optional[str] = None) -> bool:
+def upload_sub_exposure(server_url: str, file_path: Path, pair_code: str | None = None) -> bool:
     """Uploads a raw sub-exposure to the AstroLink server via multipart POST."""
     endpoint = f"{server_url.rstrip('/')}/api/upload"
     if pair_code:
@@ -158,7 +157,7 @@ def register_pair_code(server_url: str, pair_code: str) -> None:
         logger.warning("Could not register pairing code %s: %s", pair_code, err)
 
 
-def run_gphoto2_tether(server_url: str, save_dir: Path, pair_code: Optional[str] = None) -> None:
+def run_gphoto2_tether(server_url: str, save_dir: Path, pair_code: str | None = None) -> None:
     """Runs gphoto2 in tethered capture mode and immediately sends captured frames."""
     gphoto = shutil.which("gphoto2")
     if not gphoto:
@@ -201,7 +200,7 @@ def run_gphoto2_tether(server_url: str, save_dir: Path, pair_code: Optional[str]
         proc.terminate()
 
 
-def run_folder_watch(server_url: str, watch_dir: Path, pair_code: Optional[str] = None) -> None:
+def run_folder_watch(server_url: str, watch_dir: Path, pair_code: str | None = None) -> None:
     """Monitors a local folder or SD card mount for new sub-exposures."""
     logger.info("Watching directory for new sub-exposures: %s", watch_dir.resolve())
     logger.info("Ready! Any photo saved here will be streamed to the AstroLink live stack.")

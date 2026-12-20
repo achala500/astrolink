@@ -13,7 +13,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("astrolink.feedback")
 
@@ -30,15 +30,15 @@ class FeedbackEntry:
     category: str = "general"  # bug, performance, ui, suggestion, crash
     message: str = ""
     severity: str = "medium"  # low, medium, high, critical
-    device_info: Optional[str] = None
-    telemetry_snapshot: Optional[Dict[str, Any]] = None
-    attachments: List[str] = field(default_factory=list)  # Stored attachment URLs/paths
+    device_info: str | None = None
+    telemetry_snapshot: dict[str, Any] | None = None
+    attachments: list[str] = field(default_factory=list)  # Stored attachment URLs/paths
     status: str = "pending"  # pending, triaged, in_progress, resolved
     resolved: bool = False
-    jules_issue_number: Optional[int] = None
-    jules_issue_url: Optional[str] = None
-    resolution_notes: Optional[str] = None
-    triaged_at: Optional[str] = None
+    jules_issue_number: int | None = None
+    jules_issue_url: str | None = None
+    resolution_notes: str | None = None
+    triaged_at: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -58,13 +58,13 @@ class FeedbackManager:
         if not self.feedback_file.exists():
             self.feedback_file.write_text(json.dumps([], indent=2), encoding="utf-8")
 
-    def _read_all(self) -> List[dict]:
+    def _read_all(self) -> list[dict]:
         try:
             return json.loads(self.feedback_file.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, FileNotFoundError):
             return []
 
-    def _write_all(self, entries: List[dict]):
+    def _write_all(self, entries: list[dict]):
         self.feedback_file.write_text(json.dumps(entries, indent=2), encoding="utf-8")
 
     def submit(
@@ -72,9 +72,9 @@ class FeedbackManager:
         category: str,
         message: str,
         severity: str = "medium",
-        device_info: Optional[str] = None,
-        telemetry_snapshot: Optional[Dict[str, Any]] = None,
-        attachments: Optional[List[str]] = None,
+        device_info: str | None = None,
+        telemetry_snapshot: dict[str, Any] | None = None,
+        attachments: list[str] | None = None,
     ) -> FeedbackEntry:
         """Submits a new feedback item with optional screenshot attachments."""
         entry = FeedbackEntry(
@@ -86,7 +86,7 @@ class FeedbackManager:
             status="pending",
         )
 
-        saved_attachment_urls: List[str] = []
+        saved_attachment_urls: list[str] = []
         if attachments:
             import base64
             for idx, item in enumerate(attachments):
@@ -119,7 +119,7 @@ class FeedbackManager:
         )
         return entry
 
-    def get_attachment_path(self, filename: str) -> Optional[Path]:
+    def get_attachment_path(self, filename: str) -> Path | None:
         """Resolves an attachment path safely preventing path traversal."""
         safe_name = Path(filename).name
         target = self.attachments_dir / safe_name
@@ -127,14 +127,14 @@ class FeedbackManager:
             return target
         return None
 
-    def get_all(self, include_resolved: bool = False) -> List[dict]:
+    def get_all(self, include_resolved: bool = False) -> list[dict]:
         """Returns entries, optionally including resolved ones."""
         entries = self._read_all()
         if not include_resolved:
             entries = [e for e in entries if not e.get("resolved", False)]
         return entries
 
-    def get_by_ids(self, feedback_ids: List[str]) -> List[dict]:
+    def get_by_ids(self, feedback_ids: list[str]) -> list[dict]:
         """Returns specific feedback entries for user tracking, sorted latest first."""
         id_set = set(feedback_ids)
         entries = self._read_all()
@@ -165,9 +165,9 @@ class FeedbackManager:
         self,
         feedback_id: str,
         status: str,
-        issue_number: Optional[int] = None,
-        issue_url: Optional[str] = None,
-        notes: Optional[str] = None,
+        issue_number: int | None = None,
+        issue_url: str | None = None,
+        notes: str | None = None,
     ) -> bool:
         """Updates triage status and attaches GitHub issue details to prevent duplicates."""
         entries = self._read_all()
@@ -191,7 +191,7 @@ class FeedbackManager:
             self._write_all(entries)
         return updated
 
-    def mark_resolved(self, feedback_id: str, issue_url: Optional[str] = None, notes: Optional[str] = None) -> bool:
+    def mark_resolved(self, feedback_id: str, issue_url: str | None = None, notes: str | None = None) -> bool:
         """Marks a ticket as resolved by Jules."""
         return self.update_triage_status(
             feedback_id=feedback_id,
@@ -210,7 +210,7 @@ class FeedbackManager:
         logger.info("Cleared %d resolved feedback entries", cleared)
         return cleared
 
-    def export_for_jules(self) -> List[dict]:
+    def export_for_jules(self) -> list[dict]:
         """Exports ONLY pending, un-triaged feedback formatted for Jules issue creation.
 
         Prevents duplicate issue creation by skipping tickets that are already triaged or resolved.

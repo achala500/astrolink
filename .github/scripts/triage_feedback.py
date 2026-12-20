@@ -16,7 +16,6 @@ import sys
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -25,7 +24,7 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "achala500/astrolink")
 API_BASE = "https://api.github.com"
 
 
-def _api_request(url: str, method: str = "GET", data: Optional[dict] = None) -> dict:
+def _api_request(url: str, method: str = "GET", data: dict | None = None) -> dict:
     """Executes an authenticated GitHub REST API request."""
     encoded_data = json.dumps(data).encode("utf-8") if data else None
     req = Request(url, data=encoded_data, method=method)
@@ -49,7 +48,7 @@ def _api_request(url: str, method: str = "GET", data: Optional[dict] = None) -> 
         return {}
 
 
-def find_existing_issue_for_feedback(feedback_id: str) -> Optional[dict]:
+def find_existing_issue_for_feedback(feedback_id: str) -> dict | None:
     """Queries GitHub Search API to find any existing issue created for this feedback ID.
 
     Guarantees Jules will never create duplicate issues for the same report.
@@ -68,13 +67,13 @@ def find_existing_issue_for_feedback(feedback_id: str) -> Optional[dict]:
     return None
 
 
-def create_github_issue(title: str, body: str, labels: List[str]) -> dict:
+def create_github_issue(title: str, body: str, labels: list[str]) -> dict:
     """Creates a new GitHub Issue for Jules."""
     url = f"{API_BASE}/repos/{REPO}/issues"
     return _api_request(url, method="POST", data={"title": title, "body": body, "labels": labels})
 
 
-def get_feedback_files() -> List[Path]:
+def get_feedback_files() -> list[Path]:
     """Finds all candidate feedback storage files."""
     paths = [
         Path.home() / ".astrolink" / "feedback.json",
@@ -93,7 +92,7 @@ def triage_feedback():
 
     target_file = files[0]
     try:
-        entries: List[dict] = json.loads(target_file.read_text(encoding="utf-8"))
+        entries: list[dict] = json.loads(target_file.read_text(encoding="utf-8"))
     except Exception as e:
         print(f"[Triage] Failed to load {target_file}: {e}")
         return

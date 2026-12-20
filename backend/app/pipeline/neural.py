@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import List, Optional
 
 import cv2
 import numpy as np
@@ -152,7 +151,7 @@ class AstroNeuralEngine:
 
     def __init__(self) -> None:
         self._session = None
-        self.active_providers: List[str] = []
+        self.active_providers: list[str] = []
         self.provider_name: str = "NumPy-SIMD-Fallback"
         self.is_accelerated: bool = False
         self._init_session()
@@ -163,7 +162,7 @@ class AstroNeuralEngine:
 
             model_bytes = _build_starlet_onnx_bytes()
             available = set(ort.get_available_providers())
-            chosen: List[str] = []
+            chosen: list[str] = []
             label = _detect_cpu_simd_label()
 
             for prov, prov_label in self.PREFERRED_PROVIDERS:
@@ -331,7 +330,7 @@ def extract_empirical_psf(gray_f32: np.ndarray, psf_size: int = 15) -> np.ndarra
     peaks_mask = (gray_f32 == local_max) & (gray_f32 > thresh) & (gray_f32 < 0.92)
     ys, xs = np.where(peaks_mask)
 
-    valid_stamps: List[np.ndarray] = []
+    valid_stamps: list[np.ndarray] = []
     # Sort brightest first, avoid edge stars
     candidates = sorted(
         [(float(gray_f32[y, x]), int(y), int(x)) for y, x in zip(ys, xs) if half < y < h - half - 1 and half < x < w - half - 1],
@@ -359,7 +358,7 @@ def extract_empirical_psf(gray_f32: np.ndarray, psf_size: int = 15) -> np.ndarra
 def deconvolve_stars_rl(
     image_f32: np.ndarray,
     iterations: int = 5,
-    psf: Optional[np.ndarray] = None,
+    psf: np.ndarray | None = None,
 ) -> np.ndarray:
     """Applies SNR-damped Richardson-Lucy deconvolution to tighten stellar profiles."""
     iters = int(np.clip(iterations, 1, 15))

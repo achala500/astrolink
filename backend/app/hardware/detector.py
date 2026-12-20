@@ -22,12 +22,12 @@ import subprocess  # nosec B404
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("astrolink.detector")
 
 # Known Astrophotography & Camera USB Vendor IDs (VIDs)
-KNOWN_CAMERA_VENDORS: Dict[str, str] = {
+KNOWN_CAMERA_VENDORS: dict[str, str] = {
     "04A9": "Canon (EOS DSLR / Mirrorless)",
     "04B0": "Nikon (DSLR / Z-Series)",
     "054C": "Sony (Alpha E-Mount / A-Mount)",
@@ -56,9 +56,9 @@ class DiscoveredCamera:
     device_id: str
     status: str  # "ready", "busy", "waiting_shutter"
     is_dedicated_astro: bool
-    details: Dict[str, Any]
+    details: dict[str, Any]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -66,11 +66,11 @@ class CameraDetector:
     """Cross-platform camera auto-detection engine."""
 
     def __init__(self) -> None:
-        self._last_scan: List[DiscoveredCamera] = []
+        self._last_scan: list[DiscoveredCamera] = []
 
-    def scan(self) -> List[DiscoveredCamera]:
+    def scan(self) -> list[DiscoveredCamera]:
         """Performs a comprehensive scan of connected hardware."""
-        discovered: List[DiscoveredCamera] = []
+        discovered: list[DiscoveredCamera] = []
 
         # 1. Check for gphoto2 auto-detect CLI
         gphoto_cams = self._scan_gphoto2()
@@ -100,9 +100,9 @@ class CameraDetector:
         self._last_scan = discovered
         return discovered
 
-    def _scan_gphoto2(self) -> List[DiscoveredCamera]:
+    def _scan_gphoto2(self) -> list[DiscoveredCamera]:
         """Queries libgphoto2 CLI for attached PTP cameras."""
-        cameras: List[DiscoveredCamera] = []
+        cameras: list[DiscoveredCamera] = []
         gphoto_bin = shutil.which("gphoto2")
         if not gphoto_bin:
             return cameras
@@ -146,9 +146,9 @@ class CameraDetector:
 
         return cameras
 
-    def _scan_windows_usb(self) -> List[DiscoveredCamera]:
+    def _scan_windows_usb(self) -> list[DiscoveredCamera]:
         """Scans Windows PnP devices for connected DSLR and Astronomy Cameras."""
-        cameras: List[DiscoveredCamera] = []
+        cameras: list[DiscoveredCamera] = []
         try:
             ps_cmd = (
                 "Get-PnpDevice -PresentOnly | "
@@ -196,9 +196,9 @@ class CameraDetector:
 
         return cameras
 
-    def _scan_linux_usb(self) -> List[DiscoveredCamera]:
+    def _scan_linux_usb(self) -> list[DiscoveredCamera]:
         """Scans Linux /sys/bus/usb/devices for camera vendor IDs (Raspberry Pi/Linux)."""
-        cameras: List[DiscoveredCamera] = []
+        cameras: list[DiscoveredCamera] = []
         sys_usb = Path("/sys/bus/usb/devices")
         if not sys_usb.exists():
             return cameras
@@ -233,9 +233,9 @@ class CameraDetector:
 
         return cameras
 
-    def _scan_macos_usb(self) -> List[DiscoveredCamera]:
+    def _scan_macos_usb(self) -> list[DiscoveredCamera]:
         """Scans macOS system_profiler for USB imaging devices."""
-        cameras: List[DiscoveredCamera] = []
+        cameras: list[DiscoveredCamera] = []
         try:
             res = subprocess.run(  # nosec B603 B607
                 ["system_profiler", "SPUSBDataType", "-json"],
@@ -250,10 +250,10 @@ class CameraDetector:
 
         return cameras
 
-    def _scan_storage_hot_folders(self) -> List[DiscoveredCamera]:
+    def _scan_storage_hot_folders(self) -> list[DiscoveredCamera]:
         """Checks for mounted SD cards containing DCIM directories."""
-        cams: List[DiscoveredCamera] = []
-        possible_roots: List[Path] = []
+        cams: list[DiscoveredCamera] = []
+        possible_roots: list[Path] = []
 
         if sys.platform == "win32":
             # Check drive letters D: through Z:
