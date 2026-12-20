@@ -491,8 +491,13 @@ export default function EditorialShowcase({
 
             {/* Interactive Real-Time Sky Dome Canvas */}
             <div className="lg:col-span-6 relative z-20">
-              <div
-                onClick={onOpenSkyMap}
+              <button
+                id="hero-sky-dome-btn"
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenSkyMap();
+                }}
                 onMouseMove={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   setMouseLens({
@@ -501,42 +506,48 @@ export default function EditorialShowcase({
                   });
                 }}
                 onMouseLeave={() => setMouseLens(null)}
-                className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden border border-white/[0.1] bg-black shadow-2xl cursor-pointer"
+                className={`relative block text-left aspect-[4/3] w-full rounded-2xl overflow-hidden border border-white/[0.1] bg-black shadow-2xl cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-black ${
+                  isCrimson
+                    ? 'focus-visible:ring-red-500 hover:border-red-500/60'
+                    : 'focus-visible:ring-[#E5A93C] hover:border-white/25'
+                }`}
                 title="Click to open interactive full-screen Sky Map"
               >
-                <canvas ref={heroCanvasRef} className="w-full h-full block" />
+                <span className="sr-only">Open interactive full-screen Sky Map: </span>
+                <canvas ref={heroCanvasRef} aria-hidden="true" className="w-full h-full block" />
 
                 {mouseLens && (
-                  <div
-                    className="pointer-events-none absolute w-24 h-24 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-white/[0.02]"
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute block w-24 h-24 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-white/[0.02]"
                     style={{ left: `${mouseLens.x}%`, top: `${mouseLens.y}%` }}
                   >
-                    <div className="absolute inset-x-0 top-1/2 h-px bg-white/20" />
-                    <div className="absolute inset-y-0 left-1/2 w-px bg-white/20" />
-                  </div>
+                    <span className="absolute inset-x-0 top-1/2 h-px bg-white/20 block" />
+                    <span className="absolute inset-y-0 left-1/2 w-px bg-white/20 block" />
+                  </span>
                 )}
 
-                <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md flex items-center gap-2.5">
+                <span className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
+                  <span className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md flex items-center gap-2.5">
                     <span className="label-micro opacity-60">LIVE EPHEMERIS DOME</span>
                     <span className="font-instrument text-[11px] font-semibold text-[#38B2AC]">
                       {liveSkySummary.skyState}
                     </span>
-                  </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
+                  </span>
+                  <span className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
                     SUN ALT <span className="text-[#E5A93C]">{liveSkySummary.sunAlt}°</span>
-                  </div>
-                </div>
+                  </span>
+                </span>
 
-                <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
+                <span className="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
+                  <span className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
                     {liveSkySummary.moon.phaseName.toUpperCase()} ({liveSkySummary.moon.illuminationPct}%)
-                  </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
+                  </span>
+                  <span className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
                     TAP TO EXPLORE 130+ OBJECTS →
-                  </div>
-                </div>
-              </div>
+                  </span>
+                </span>
+              </button>
             </div>
           </div>
         </section>

@@ -5,11 +5,14 @@ import {
   Eye,
   FlipHorizontal2,
   FlipVertical2,
+  Minus,
+  Plus,
   Redo2,
   RotateCcw,
   RotateCw,
   Sliders,
   Sparkles,
+  Trash2,
   Undo2,
   Wand2,
   X,
@@ -153,6 +156,8 @@ export default function PhotoEditorPanel({
   const [editorMode, setEditorMode] = useState('simple'); // 'simple' | 'advanced'
   const [curveChannel, setCurveChannel] = useState('rgb'); // 'rgb' | 'r' | 'g' | 'b'
   const [dragPtIdx, setDragPtIdx] = useState(null);
+  const [selectedKnotIdx, setSelectedKnotIdx] = useState(0);
+  const [curveAnnouncement, setCurveAnnouncement] = useState('');
   const [overrides, setOverrides] = useState({});
   const debounceRef = useRef(null);
   const curveSvgRef = useRef(null);
@@ -180,6 +185,20 @@ export default function PhotoEditorPanel({
   const curvePts = Array.isArray(localCfg[activeCurveKey]) && localCfg[activeCurveKey].length >= 2
     ? localCfg[activeCurveKey]
     : [[0, 0], [1, 1]];
+  const safeKnotIdx = Math.max(0, Math.min(selectedKnotIdx, curvePts.length - 1));
+  const activeKnot = curvePts[safeKnotIdx] || [0, 0];
+  const isEndpointKnot = safeKnotIdx === 0 || safeKnotIdx === curvePts.length - 1;
+
+  let largestGap = 0;
+  let largestGapIdx = 0;
+  for (let i = 0; i < curvePts.length - 1; i++) {
+    const gap = curvePts[i + 1][0] - curvePts[i][0];
+    if (gap > largestGap) {
+      largestGap = gap;
+      largestGapIdx = i;
+    }
+  }
+  const canAddKnot = largestGap >= 0.06;
 
   const binsR = histogram?.r || [];
   const binsG = histogram?.g || [];
@@ -216,11 +235,16 @@ export default function PhotoEditorPanel({
     const hitIdx = curvePts.findIndex(([px, py]) => Math.hypot(px - coord[0], py - coord[1]) < 0.08);
     if (hitIdx >= 0) {
       setDragPtIdx(hitIdx);
+      setSelectedKnotIdx(hitIdx);
       return;
     }
     const next = [...curvePts, coord].sort((a, b) => a[0] - b[0]);
     const newIdx = next.findIndex(([px, py]) => px === coord[0] && py === coord[1]);
     setDragPtIdx(newIdx);
+    setSelectedKnotIdx(newIdx);
+    setCurveAnnouncement(
+      `Added ${curveChannel.toUpperCase()} knot ${newIdx + 1} at X ${coord[0].toFixed(2)}, Y ${coord[1].toFixed(2)}`
+    );
     commitPatch({ [activeCurveKey]: next }, false);
   };
 
@@ -242,6 +266,59 @@ export default function PhotoEditorPanel({
   const handleCurveDoubleClick = (idx) => {
     if (idx <= 0 || idx >= curvePts.length - 1) return;
     const next = curvePts.filter((_, i) => i !== idx);
+    setSelectedKnotIdx(Math.max(0, idx - 1));
+    setCurveAnnouncement(`Removed ${curveChannel.toUpperCase()} knot ${idx + 1}. ${next.length} knots remaining.`);
+    commitPatch({ [activeCurveKey]: next }, true);
+  };
+
+  const handleAddCurveKnot = () => {
+    if (!canAddKnot) return;
+    soundEngine.playClick();
+    const p0 = curvePts[largestGapIdx];
+    const p1 = curvePts[largestGapIdx + 1];
+    const midX = Number(((p0[0] + p1[0]) / 2).toFixed(3));
+    const midY = Number(((p0[1] + p1[1]) / 2).toFixed(3));
+    const next = [
+      ...curvePts.slice(0, largestGapIdx + 1),
+      [midX, midY],
+      ...curvePts.slice(largestGapIdx + 1),
+    ];
+    const newIdx = largestGapIdx + 1;
+    setSelectedKnotIdx(newIdx);
+    setCurveAnnouncement(
+      `Added ${curveChannel.toUpperCase()} knot ${newIdx + 1} at X ${midX.toFixed(2)}, Y ${midY.toFixed(2)}`
+    );
+    commitPatch({ [activeCurveKey]: next }, true);
+  };
+
+  const handleRemoveSelectedKnot = () => {
+    if (isEndpointKnot) return;
+    soundEngine.playClick();
+    const next = curvePts.filter((_, i) => i !== safeKnotIdx);
+    setSelectedKnotIdx(Math.max(0, safeKnotIdx - 1));
+    setCurveAnnouncement(
+      `Removed ${curveChannel.toUpperCase()} knot ${safeKnotIdx + 1}. ${next.length} knots remaining.`
+    );
+    commitPatch({ [activeCurveKey]: next }, true);
+  };
+
+  const handleNudgeKnot = (dx, dy) => {
+    soundEngine.playClick();
+    let updatedX = activeKnot[0];
+    let updatedY = Math.max(0, Math.min(1, Number((activeKnot[1] + dy).toFixed(3))));
+    if (safeKnotIdx === 0) {
+      updatedX = 0;
+    } else if (safeKnotIdx === curvePts.length - 1) {
+      updatedX = 1;
+    } else {
+      const minX = curvePts[safeKnotIdx - 1][0] + 0.03;
+      const maxX = curvePts[safeKnotIdx + 1][0] - 0.03;
+      updatedX = Math.max(minX, Math.min(maxX, Number((activeKnot[0] + dx).toFixed(3))));
+    }
+    const next = curvePts.map((pt, idx) => (idx === safeKnotIdx ? [updatedX, updatedY] : pt));
+    setCurveAnnouncement(
+      `${curveChannel.toUpperCase()} knot ${safeKnotIdx + 1} moved to X ${updatedX.toFixed(2)}, Y ${updatedY.toFixed(2)}`
+    );
     commitPatch({ [activeCurveKey]: next }, true);
   };
 
@@ -695,7 +772,10 @@ export default function PhotoEditorPanel({
                     <button
                       key={ch.id}
                       type="button"
-                      onClick={() => setCurveChannel(ch.id)}
+                      onClick={() => {
+                        setCurveChannel(ch.id);
+                        setSelectedKnotIdx(0);
+                      }}
                       className={`px-2 py-0.5 rounded border ${
                         curveChannel === ch.id
                           ? 'bg-[#F4F3EF] text-black border-white font-semibold'
@@ -707,7 +787,11 @@ export default function PhotoEditorPanel({
                   ))}
                   <button
                     type="button"
-                    onClick={() => commitPatch({ [activeCurveKey]: [[0, 0], [1, 1]] }, true)}
+                    onClick={() => {
+                      setSelectedKnotIdx(0);
+                      setCurveAnnouncement(`Reset ${curveChannel.toUpperCase()} tone curve to flat.`);
+                      commitPatch({ [activeCurveKey]: [[0, 0], [1, 1]] }, true);
+                    }}
                     className="px-1.5 py-0.5 rounded border border-white/10 opacity-60 hover:opacity-100"
                     title="Reset active curve"
                   >
@@ -719,6 +803,8 @@ export default function PhotoEditorPanel({
               <svg
                 id="tone-curve-svg"
                 ref={curveSvgRef}
+                role="img"
+                aria-label={`${curveChannel.toUpperCase()} tone curve with ${curvePts.length} knots`}
                 viewBox="0 0 200 140"
                 onPointerDown={handleCurvePointerDown}
                 onPointerMove={handleCurvePointerMove}
@@ -751,8 +837,8 @@ export default function PhotoEditorPanel({
                     key={idx}
                     cx={px * 200}
                     cy={(1 - py) * 140}
-                    r="4.5"
-                    fill="#F4F3EF"
+                    r={idx === safeKnotIdx ? '5.5' : '4.5'}
+                    fill={idx === safeKnotIdx ? (isCrimson ? '#ef4444' : '#E5A93C') : '#F4F3EF'}
                     stroke="#000000"
                     strokeWidth="1.5"
                     onDoubleClick={(e) => {
@@ -762,7 +848,144 @@ export default function PhotoEditorPanel({
                   />
                 ))}
               </svg>
-              <p className="text-[10px] opacity-45">Click line to add anchor · Drag to sculpt · Double-click knot to delete</p>
+
+              {/* Keyboard & Single-Pointer Tone Curve Knot Controls */}
+              <div
+                role="group"
+                aria-label="Tone curve knot controls"
+                className="p-2 rounded-xl border border-white/[0.08] bg-white/[0.02] space-y-2"
+              >
+                <div className="flex items-center gap-1.5">
+                  <select
+                    id="tone-curve-knot-select"
+                    aria-label="Select tone curve knot"
+                    value={safeKnotIdx}
+                    onChange={(e) => {
+                      const nextIdx = Number(e.target.value);
+                      setSelectedKnotIdx(nextIdx);
+                      const pt = curvePts[nextIdx];
+                      if (pt) {
+                        setCurveAnnouncement(
+                          `Selected ${curveChannel.toUpperCase()} knot ${nextIdx + 1} at X ${pt[0].toFixed(2)}, Y ${pt[1].toFixed(2)}`
+                        );
+                      }
+                    }}
+                    className={`flex-1 h-7 px-2 rounded-lg bg-black border border-white/15 font-instrument text-[10px] focus-visible:outline-none focus-visible:ring-2 ${
+                      isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                    }`}
+                  >
+                    {curvePts.map(([px, py], idx) => (
+                      <option key={idx} value={idx}>
+                        {`Knot ${idx + 1}${idx === 0 ? ' (Black)' : idx === curvePts.length - 1 ? ' (White)' : ''} · (${px.toFixed(2)}, ${py.toFixed(2)})`}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    id="tone-curve-add-knot"
+                    type="button"
+                    disabled={!canAddKnot}
+                    onClick={handleAddCurveKnot}
+                    aria-label="Add tone curve knot"
+                    title="Add tone curve knot"
+                    className={`h-7 px-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/10 disabled:opacity-35 flex items-center gap-1 font-instrument text-[10px] focus-visible:outline-none focus-visible:ring-2 ${
+                      isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                    }`}
+                  >
+                    <Plus className="w-3 h-3" aria-hidden="true" />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    id="tone-curve-remove-knot"
+                    type="button"
+                    disabled={isEndpointKnot}
+                    onClick={handleRemoveSelectedKnot}
+                    aria-label="Delete selected tone curve knot"
+                    title={isEndpointKnot ? 'Endpoint knots cannot be deleted' : 'Delete selected knot'}
+                    className={`h-7 px-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/10 disabled:opacity-35 flex items-center gap-1 font-instrument text-[10px] focus-visible:outline-none focus-visible:ring-2 ${
+                      isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                    }`}
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 font-instrument text-[10px]">
+                  <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-black/60 border border-white/10">
+                    <span className="opacity-65">X {activeKnot[0].toFixed(2)}</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        id="tone-curve-x-dec"
+                        type="button"
+                        disabled={isEndpointKnot}
+                        onClick={() => handleNudgeKnot(-0.05, 0)}
+                        aria-label="Decrease knot X input"
+                        title="Decrease X (-0.05)"
+                        className={`h-6 w-6 rounded border border-white/15 bg-white/[0.04] hover:bg-white/10 disabled:opacity-35 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 ${
+                          isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                        }`}
+                      >
+                        <Minus className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                      <button
+                        id="tone-curve-x-inc"
+                        type="button"
+                        disabled={isEndpointKnot}
+                        onClick={() => handleNudgeKnot(0.05, 0)}
+                        aria-label="Increase knot X input"
+                        title="Increase X (+0.05)"
+                        className={`h-6 w-6 rounded border border-white/15 bg-white/[0.04] hover:bg-white/10 disabled:opacity-35 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 ${
+                          isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                        }`}
+                      >
+                        <Plus className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-black/60 border border-white/10">
+                    <span className="opacity-65">Y {activeKnot[1].toFixed(2)}</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        id="tone-curve-y-dec"
+                        type="button"
+                        onClick={() => handleNudgeKnot(0, -0.05)}
+                        aria-label="Decrease knot Y output"
+                        title="Decrease Y (-0.05)"
+                        className={`h-6 w-6 rounded border border-white/15 bg-white/[0.04] hover:bg-white/10 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 ${
+                          isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                        }`}
+                      >
+                        <Minus className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                      <button
+                        id="tone-curve-y-inc"
+                        type="button"
+                        onClick={() => handleNudgeKnot(0, 0.05)}
+                        aria-label="Increase knot Y output"
+                        title="Increase Y (+0.05)"
+                        className={`h-6 w-6 rounded border border-white/15 bg-white/[0.04] hover:bg-white/10 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 ${
+                          isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+                        }`}
+                      >
+                        <Plus className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  id="tone-curve-live-status"
+                  className="sr-only"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  {curveAnnouncement}
+                </div>
+              </div>
+
+              <p className="text-[10px] opacity-45">Click line to add anchor · Drag or use steppers to sculpt · Double-click or Del to remove</p>
             </div>
 
             {/* Stretch Function Selector (Arcsinh / MTF / GHS / Linear) */}

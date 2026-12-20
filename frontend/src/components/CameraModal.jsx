@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { generateQrMatrix } from '../utils/qrcode';
 import { soundEngine } from '../utils/audio';
+import AccessibleFileTrigger from './AccessibleFileTrigger';
 
 export default function CameraModal({
   isOpen,
@@ -244,9 +245,10 @@ export default function CameraModal({
               soundEngine.playClick();
               onClose();
             }}
+            aria-label="Close Devices, Calibration and Cloud Hub"
             className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -481,26 +483,22 @@ export default function CameraModal({
                   { id: 'flat', label: 'Flats', count: calFlat, hint: 'Lens dust & vignette' },
                   { id: 'bias', label: 'Biases', count: calBias, hint: 'Readout pattern' },
                 ].map((cal) => (
-                  <label
+                  <AccessibleFileTrigger
                     key={cal.id}
-                    className="p-3 rounded-xl border border-white/10 bg-black/60 hover:border-white/25 cursor-pointer flex flex-col gap-1"
+                    id={`cal-upload-${cal.id}`}
+                    multiple
+                    accept=".fits,.fit,.cr2,.cr3,.nef,.arw,.dng,.tif,.tiff,.jpg,.jpeg,.png"
+                    isCrimson={isCrimson}
+                    ariaLabel={`Upload ${cal.label} calibration frames (${cal.count} loaded) - ${cal.hint}`}
+                    onFilesSelected={(files) => onUploadCalibration(cal.id, files)}
+                    className="p-3 rounded-xl border border-white/10 bg-black/60 hover:border-white/25 flex flex-col gap-1"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold">{cal.label}</span>
                       <span className="font-instrument text-[10px] text-[#E5A93C]">{cal.count}</span>
                     </div>
                     <span className="text-[10px] opacity-55">{cal.hint}</span>
-                    <input
-                      type="file"
-                      multiple
-                      accept=".fits,.fit,.cr2,.cr3,.nef,.arw,.dng,.tif,.tiff,.jpg,.jpeg,.png"
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files?.length) onUploadCalibration(cal.id, e.target.files);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
+                  </AccessibleFileTrigger>
                 ))}
               </div>
             </div>

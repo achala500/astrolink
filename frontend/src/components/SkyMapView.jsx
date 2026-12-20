@@ -30,6 +30,7 @@ import {
   raDecToAltAz,
 } from '../utils/astronomy';
 import { soundEngine } from '../utils/audio';
+import CanvasControlBar from './CanvasControlBar';
 
 const SITE_PRESETS = [
   { label: 'Mauna Kea, HI', lat: 19.8207, lon: -155.4681 },
@@ -81,6 +82,7 @@ export default function SkyMapView({
   const [gyroActive, setGyroActive] = useState(false);
   const [gyroNotice, setGyroNotice] = useState(null);
   const [slewFeedback, setSlewFeedback] = useState(null);
+  const [canvasAnnouncement, setCanvasAnnouncement] = useState('');
 
   const canvasRef = useRef(null);
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, startAz: 180, startAlt: 42 });
@@ -518,6 +520,100 @@ export default function SkyMapView({
     soundEngine.playClick();
     setSelectedId(target.id);
     setViewCenter({ az: target.azDeg, alt: Math.max(5, Math.min(88, target.altDeg)) });
+    setCanvasAnnouncement(
+      `Centered on ${target.id} ${target.name} at azimuth ${Math.round(target.azDeg)} degrees, altitude ${Math.round(target.altDeg)} degrees`
+    );
+  };
+
+  const panSky = (dAz, dAlt) => {
+    const stepScale = 1 / Math.max(0.6, zoom);
+    setViewCenter((prev) => {
+      const nextAz = (prev.az + dAz * stepScale + 360) % 360;
+      const nextAlt = Math.max(-10, Math.min(89, prev.alt + dAlt * stepScale));
+      setCanvasAnnouncement(
+        `Sky map azimuth ${Math.round(nextAz)} degrees, altitude ${Math.round(nextAlt)} degrees, zoom ${zoom.toFixed(2)}x`
+      );
+      return { az: nextAz, alt: nextAlt };
+    });
+  };
+
+  const zoomSky = (factor) => {
+    setZoom((z) => {
+      const nextZ = Math.max(0.75, Math.min(4.8, Number((z * factor).toFixed(2))));
+      setCanvasAnnouncement(
+        `Sky map zoom ${nextZ.toFixed(2)}x at azimuth ${Math.round(viewCenter.az)} degrees, altitude ${Math.round(viewCenter.alt)} degrees`
+      );
+      return nextZ;
+    });
+  };
+
+  const resetSkyView = () => {
+    soundEngine.playClick();
+    setViewCenter({ az: 180, alt: 42 });
+    setZoom(1.25);
+    setCanvasAnnouncement('Sky map view reset to south, azimuth 180 degrees, altitude 42 degrees, zoom 1.25x');
+  };
+
+  const inspectCenteredSkyTarget = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !screenTargetsRef.current.length) {
+      setCanvasAnnouncement('No celestial targets visible in the current view');
+      return;
+    }
+    const cx = canvas.clientWidth / 2;
+    const cy = canvas.clientHeight / 2;
+    let best = null;
+    let bestD = Infinity;
+    for (const item of screenTargetsRef.current) {
+      const d = Math.hypot(item.x - cx, item.y - cy);
+      if (d < bestD) {
+        bestD = d;
+        best = item;
+      }
+    }
+    if (best) {
+      soundEngine.playClick();
+      setSelectedId(best.id);
+      const target = allTargets.find((t) => t.id === best.id);
+      const label = target
+        ? target.name && target.name !== target.id
+          ? `${target.id} ${target.name}`
+          : target.id
+        : best.id;
+      setCanvasAnnouncement(
+        target
+          ? `Selected ${label} at azimuth ${Math.round(target.azDeg)} degrees, altitude ${Math.round(target.altDeg)} degrees`
+          : `Selected ${label}`
+      );
+    }
+  };
+
+  const handleCanvasKeyDown = (e) => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      panSky(-12, 0);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      panSky(12, 0);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      panSky(0, 8);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      panSky(0, -8);
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      zoomSky(1.22);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      zoomSky(0.82);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      resetSkyView();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      inspectCenteredSkyTarget();
+    }
   };
 
   const handleSlewMount = async () => {
@@ -550,15 +646,22 @@ export default function SkyMapView({
       {/* Left Interactive Sky Dome Canvas */}
       <div className="relative flex-1 h-full overflow-hidden">
         <canvas
+          id="skymap-canvas"
           ref={canvasRef}
+          tabIndex={0}
+          role="application"
+          aria-label="Interactive Sky Map canvas. Use Arrow keys to pan, Plus and Minus to zoom, 0 to reset view, and Enter to inspect the centered celestial object."
+          onKeyDown={handleCanvasKeyDown}
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           onWheel={(e) => {
             e.preventDefault();
-            setZoom((z) => Math.max(0.75, Math.min(4.8, z * (e.deltaY < 0 ? 1.12 : 0.89))));
+            zoomSky(e.deltaY < 0 ? 1.12 : 0.89);
           }}
-          className="w-full h-full block cursor-grab active:cursor-grabbing"
+          className={`w-full h-full block cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
+            isCrimson ? 'focus-visible:ring-red-500' : 'focus-visible:ring-[#E5A93C]'
+          }`}
         />
 
         {/* Top Bar */}
@@ -639,6 +742,7 @@ export default function SkyMapView({
             <input
               id="skymap-time-slider"
               type="range"
+              aria-label="Time offset in hours"
               min="-12"
               max="12"
               step="0.5"
@@ -655,35 +759,42 @@ export default function SkyMapView({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 pointer-events-auto">
+          <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
             <button
               type="button"
-              onClick={() => setViewCenter({ az: 180, alt: 45 })}
+              onClick={() => {
+                setViewCenter({ az: 180, alt: 45 });
+                setCanvasAnnouncement('Sky map facing south, azimuth 180 degrees, altitude 45 degrees');
+              }}
               className="h-9 px-3 rounded-full instrument-panel text-[11px] font-instrument"
             >
               LOOK S
             </button>
             <button
               type="button"
-              onClick={() => setViewCenter({ az: 0, alt: 45 })}
+              onClick={() => {
+                setViewCenter({ az: 0, alt: 45 });
+                setCanvasAnnouncement('Sky map facing north, azimuth 0 degrees, altitude 45 degrees');
+              }}
               className="h-9 px-3 rounded-full instrument-panel text-[11px] font-instrument"
             >
               LOOK N
             </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.75, z * 0.82))}
-              className="h-9 w-9 rounded-full instrument-panel font-instrument"
-            >
-              -
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(4.8, z * 1.22))}
-              className="h-9 w-9 rounded-full instrument-panel font-instrument"
-            >
-              +
-            </button>
+            <CanvasControlBar
+              idPrefix="skymap"
+              ariaLabel="Sky Map navigation controls"
+              onPanLeft={() => panSky(-12, 0)}
+              onPanRight={() => panSky(12, 0)}
+              onPanUp={() => panSky(0, 8)}
+              onPanDown={() => panSky(0, -8)}
+              onZoomIn={() => zoomSky(1.22)}
+              onZoomOut={() => zoomSky(0.82)}
+              onReset={resetSkyView}
+              onInspect={inspectCenteredSkyTarget}
+              inspectLabel="Inspect centered celestial object"
+              statusText={canvasAnnouncement}
+              isCrimson={isCrimson}
+            />
           </div>
         </div>
       </div>
