@@ -1,0 +1,15 @@
+[tool.ruff]
+target-version = "py313"
+
+# Phase 2 formatting settings (enable in the dedicated repo-wide formatting PR):
+# line-length = 100
+#
+# [tool.ruff.format]
+# quote-style = "double"
+# indent-style = "space"
+
+[tool.ruff.lint]
+# Phase 1: Enforce Pyflakes (F) bug checks (undefined names, unused imports/variables)
+# without causing repo-wide formatting churn across active branches.
+# Phase 2: Expand to `select = ["E", "F"]` and enable `ruff format --check .` in CI.
+select = ["F"]

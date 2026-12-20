@@ -13,18 +13,14 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
-import pytest
 
-from backend.app.pipeline.alignment import FrameRejectedError, align_frame
 from backend.app.pipeline.gates import (
     RollingFWHMTracker,
     check_star_eccentricity,
-    compute_fwhm,
 )
 from backend.app.pipeline.gradient import remove_background_gradient
 from backend.app.pipeline.satellites import detect_satellite_streaks
 from backend.app.pipeline.stacker import WelfordStacker
-from backend.app.pipeline.stretch import auto_stretch
 
 
 def _generate_synthetic_sky(

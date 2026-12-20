@@ -42,7 +42,6 @@ def _detect_cpu_simd_label() -> str:
 
 def _build_starlet_onnx_bytes() -> bytes:
     """Builds an ONNX opset-17 graph for 3-scale Starlet wavelet denoising."""
-    import onnx
     from onnx import TensorProto, helper, numpy_helper
 
     k1d = np.array([1.0, 4.0, 6.0, 4.0, 1.0], dtype=np.float32) / 16.0

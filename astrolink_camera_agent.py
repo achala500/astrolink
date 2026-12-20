@@ -81,7 +81,7 @@ def discover_server_via_mdns() -> Optional[str]:
             def remove_service(self, zc, type_, name):
                 pass
 
-        browser = ServiceBrowser(zc, "_http._tcp.local.", Listener())
+        _browser = ServiceBrowser(zc, "_http._tcp.local.", Listener())
         time.sleep(2.0)
         zc.close()
 
