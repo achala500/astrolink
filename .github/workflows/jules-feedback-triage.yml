@@ -54,16 +54,7 @@ jobs:
 
       - name: Run Static Analysis & Performance Audit
         run: |
-          python -m py_compile backend/app/main.py
-          python -m py_compile backend/app/feedback.py
-          python -m py_compile backend/app/licensing.py
-          python -m py_compile backend/app/pipeline/gates.py
-          python -m py_compile backend/app/pipeline/satellites.py
-          python -m py_compile backend/app/pipeline/alignment.py
-          python -m py_compile backend/app/pipeline/stacker.py
-          python -m py_compile backend/app/pipeline/gradient.py
-          python -m py_compile backend/app/pipeline/stretch.py
-          python -m py_compile backend/app/pipeline/ingest.py
+          python -m compileall -q backend/ astrolink_camera_agent.py desktop_launcher.py .github/scripts/triage_feedback.py
           echo "All modules compile successfully."
 
       - name: Run Full Test Suite

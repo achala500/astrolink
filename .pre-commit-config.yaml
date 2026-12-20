@@ -1,0 +1,20 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      # Phase 1: Enforce Ruff lint rules configured in pyproject.toml (F rules).
+      - id: ruff-check
+      # Phase 2 preview: Format touched files on demand via
+      # `pre-commit run ruff-format --hook-stage manual --files <path>`
+      # Remove `stages: [manual]` once the Phase 2 repo-wide formatting PR lands.
+      - id: ruff-format
+        stages: [manual]
+
+  - repo: local
+    hooks:
+      - id: oxlint
+        name: oxlint (frontend)
+        entry: npm --prefix frontend run lint
+        language: system
+        files: ^frontend/src/.*\.(js|jsx|ts|tsx)$
+        pass_filenames: false

@@ -37,7 +37,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.app.hardware.intervalometer import CameraIntervalometer
 from backend.app.hardware.tether import CapturedFrame, GPhotoTetherDaemon
-from backend.app.main import app, intervalometer, session, ws_manager
+from backend.app.main import app, session
 from backend.app.pipeline.ingest import load_universal_frame
 
 
