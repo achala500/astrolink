@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, KeyRound, X, CheckCircle2, Sparkles } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import FormField from './ui/FormField';
 
 // Repository example offline Ed25519 lifetime key from example_license.key
 const EXAMPLE_LIFETIME_KEY =
@@ -140,15 +141,20 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
           </div>
         ) : (
           <div className="space-y-3">
-            <textarea
+            <FormField
               id="license-key-input"
-              rows={3}
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder="Paste base64 Ed25519 AstroLink license key..."
-              className="w-full p-3 rounded-xl bg-black/80 border border-white/15 font-instrument text-[11px] outline-none focus:border-[#E5A93C]/60 resize-none"
-            />
-            {errorMsg && <p className="text-xs text-[#D93829] font-instrument">{errorMsg}</p>}
+              label="ED25519 LICENSE KEY"
+              error={errorMsg}
+              errorClassName="text-xs text-[#D93829] font-instrument mt-1.5"
+            >
+              <textarea
+                rows={3}
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                placeholder="Paste base64 Ed25519 AstroLink license key..."
+                className="w-full p-3 rounded-xl bg-black/80 border border-white/15 font-instrument text-[11px] outline-none focus:border-[#E5A93C]/60 resize-none"
+              />
+            </FormField>
 
             <div className="flex gap-2">
               <button

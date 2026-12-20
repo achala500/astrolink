@@ -11,6 +11,7 @@ import {
   onAuthStateChanged,
 } from '../config/firebase';
 import { soundEngine } from '../utils/audio';
+import FormField from './ui/FormField';
 
 const PROFILE_STORAGE_KEY = 'astrolink_observer_profile';
 
@@ -138,8 +139,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
 
         {/* Real Local Observer & Optics Setup */}
         <form onSubmit={handleSaveProfile} className="space-y-3 mb-5">
-          <div>
-            <label className="block label-micro opacity-60 mb-1">OBSERVER NAME</label>
+          <FormField label="OBSERVER NAME">
             <input
               type="text"
               value={profile.observerName}
@@ -147,11 +147,10 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
               placeholder="e.g., Alex Mercer"
               className="w-full h-10 px-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
             />
-          </div>
+          </FormField>
 
           <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block label-micro opacity-60 mb-1">CAMERA / SENSOR</label>
+            <FormField label="CAMERA / SENSOR">
               <input
                 type="text"
                 value={profile.sensorName}
@@ -159,9 +158,8 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
                 placeholder="e.g., Canon EOS R6"
                 className="w-full h-10 px-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
               />
-            </div>
-            <div>
-              <label className="block label-micro opacity-60 mb-1">FOCAL LENGTH (MM)</label>
+            </FormField>
+            <FormField label="FOCAL LENGTH (MM)">
               <input
                 type="number"
                 min="1"
@@ -171,7 +169,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
                 onChange={(e) => setProfile((p) => ({ ...p, focalLengthMm: e.target.value }))}
                 className="w-full h-10 px-3 rounded-xl text-xs font-instrument bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
               />
-            </div>
+            </FormField>
           </div>
 
           <button
@@ -221,28 +219,32 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
               >
                 Continue with Google
               </button>
-              <form onSubmit={handleEmailAuth} className="space-y-2">
-                <div className="relative">
-                  <Mail className="absolute left-3 top-3 w-3.5 h-3.5 opacity-50" />
+              <form onSubmit={handleEmailAuth} className="space-y-2.5">
+                <FormField
+                  label="ASTRONOMER EMAIL"
+                  icon={<Mail aria-hidden="true" className="absolute left-3 top-3 w-3.5 h-3.5 opacity-50 pointer-events-none" />}
+                >
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Astronomer Email"
-                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none"
+                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
                   />
-                </div>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-3 w-3.5 h-3.5 opacity-50" />
+                </FormField>
+                <FormField
+                  label="PASSWORD"
+                  error={error}
+                  icon={<Lock aria-hidden="true" className="absolute left-3 top-3 w-3.5 h-3.5 opacity-50 pointer-events-none" />}
+                >
                   <input
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Password"
-                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none"
+                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
                   />
-                </div>
-                {error && <p className="text-[11px] text-[#fca5a5] font-instrument">{error}</p>}
+                </FormField>
                 <button
                   type="submit"
                   disabled={loading || !email || !password}
