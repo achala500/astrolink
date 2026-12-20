@@ -49,6 +49,14 @@ jobs:
         run: |
           python -m pytest backend/ -v
 
+      - name: Upload Frontend Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+          if-no-files-found: error
+
   build-executables:
     needs: test
     name: Build Desktop Binary on ${{ matrix.os }}
@@ -67,21 +75,25 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Download Frontend Build Artifact
+        uses: actions/download-artifact@v4
         with:
-          node-version: 22
+          name: frontend-dist
+          path: frontend/dist
 
-      - name: Build Production Frontend
+      - name: Verify Frontend Build Artifact
+        shell: bash
         run: |
-          cd frontend
-          npm ci
-          npm run build
+          if [ ! -f frontend/dist/index.html ]; then
+            echo "ERROR: frontend/dist/index.html not found after downloading frontend-dist artifact." >&2
+            exit 1
+          fi
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: "pip"
 
       - name: Install Build Dependencies
         run: |
