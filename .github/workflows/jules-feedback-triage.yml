@@ -39,6 +39,9 @@ jobs:
     name: Jules End-of-Day Performance & Stability Analysis
     runs-on: ubuntu-latest
     needs: triage-feedback
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -68,6 +71,7 @@ jobs:
 
       - name: Run Full Test Suite
         run: |
+          set -o pipefail
           python -m pytest backend/ -v --tb=short 2>&1 | tee test_results.txt
 
       - name: Create Performance Report Issue
@@ -79,13 +83,38 @@ jobs:
             let testResults = '';
             try {
               testResults = fs.readFileSync('test_results.txt', 'utf8');
-            } catch(e) {
+            } catch (e) {
               testResults = 'Could not read test results.';
             }
-            await github.rest.issues.create({
+            const outputTail = testResults.slice(-3000);
+            const reportDate = new Date().toISOString().split('T')[0];
+            const reportBody = `## Automated Test Failure Report\n\nTests failed during the daily Jules analysis run (${reportDate}).\n\n### Test Output\n\`\`\`\n${outputTail}\n\`\`\`\n\n### Instructions for Jules\n1. Analyze the failing tests above\n2. Identify root causes in the codebase\n3. Fix the bugs and ensure all 20+ tests pass\n4. Submit a PR with the fixes\n`;
+
+            const { data: openIssues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: `[JULES] Test Suite Failures Detected — ${new Date().toISOString().split('T')[0]}`,
-              body: `## Automated Test Failure Report\n\nTests failed during the daily Jules analysis run.\n\n### Test Output\n\`\`\`\n${testResults.substring(0, 3000)}\n\`\`\`\n\n### Instructions for Jules\n1. Analyze the failing tests above\n2. Identify root causes in the codebase\n3. Fix the bugs and ensure all 20+ tests pass\n4. Submit a PR with the fixes\n`,
-              labels: ['bug', 'jules', 'auto-triage', 'priority: high'],
+              state: 'open',
+              labels: 'auto-triage,bug',
+              per_page: 100,
             });
+
+            const existingIssue = openIssues.find(
+              (issue) => !issue.pull_request && (issue.title || '').startsWith('[JULES] Test Suite Failures Detected')
+            );
+
+            if (existingIssue) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existingIssue.number,
+                body: reportBody,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `[JULES] Test Suite Failures Detected — ${reportDate}`,
+                body: reportBody,
+                labels: ['bug', 'jules', 'auto-triage', 'priority: high'],
+              });
+            }
