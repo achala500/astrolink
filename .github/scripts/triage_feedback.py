@@ -27,6 +27,10 @@ API_BASE = "https://api.github.com"
 
 def _api_request(url: str, method: str = "GET", data: Optional[dict] = None) -> dict:
     """Executes an authenticated GitHub REST API request."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+        raise ValueError(f"Unsupported or untrusted GitHub API URL: {url}")
+
     encoded_data = json.dumps(data).encode("utf-8") if data else None
     req = Request(url, data=encoded_data, method=method)
     if GITHUB_TOKEN:
@@ -37,7 +41,8 @@ def _api_request(url: str, method: str = "GET", data: Optional[dict] = None) -> 
         req.add_header("Content-Type", "application/json")
 
     try:
-        with urlopen(req, timeout=15) as resp:
+        # URL scheme and host are validated above as https://api.github.com.
+        with urlopen(req, timeout=15) as resp:  # nosec B310
             content = resp.read().decode("utf-8")
             return json.loads(content) if content else {}
     except HTTPError as e:

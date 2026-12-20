@@ -64,9 +64,9 @@ def main() -> None:
     )
     browser_thread.start()
 
-    # Run Uvicorn server on all interfaces (enabling local + hotspot connections)
+    # Intentional bind to all interfaces (0.0.0.0) for local LAN + field hotspot connections.
     logger.info("Launching AstroLink server on 0.0.0.0:8080 (mDNS: astrolink.local:8080)...")
-    uvicorn.run(app, host="0.0.0.0", port=8080, log_level="info")
+    uvicorn.run(app, host="0.0.0.0", port=8080, log_level="info")  # nosec B104
 
 
 if __name__ == "__main__":
