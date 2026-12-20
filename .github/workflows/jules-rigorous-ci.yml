@@ -9,6 +9,10 @@ on:
     - cron: '0 */6 * * *'  # Run every 6 hours to continuously verify stability
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   rigorous-stress-tests:
     name: Jules 100-Frame Stress & Memory Torture Tests
