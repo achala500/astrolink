@@ -36,6 +36,7 @@ export default function EditorialShowcase({
   onOpenPhoneCamera,
   isConnected,
   isStandalone,
+  connectionState,
   gpsCoords,
   telemetry,
 }) {
@@ -49,7 +50,15 @@ export default function EditorialShowcase({
 
   const siteLat = gpsCoords?.lat ?? 34.0522;
   const siteLon = gpsCoords?.lon ?? -118.2437;
-  const engineLabel = telemetry?.neuralProvider || (isStandalone ? 'On-Device Browser Engine' : 'ONNXRuntime');
+  const effectiveState = connectionState || (isStandalone ? 'standalone' : isConnected ? 'online' : 'offline');
+  const engineLabel =
+    effectiveState === 'standalone'
+      ? 'On-Device Browser Engine'
+      : effectiveState === 'online'
+        ? telemetry?.neuralProvider || 'ONNXRuntime'
+        : effectiveState === 'reconnecting'
+          ? 'Reconnecting...'
+          : 'Station Offline';
 
   // Update real clock every 5 seconds for live sidereal time & real horizon positions
   useEffect(() => {

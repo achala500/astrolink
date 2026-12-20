@@ -11,6 +11,7 @@ import FeedbackSheet from './FeedbackSheet';
 import AuthModal from './AuthModal';
 import CameraModal from './CameraModal';
 import LicenseModal from './LicenseModal';
+import ErrorBoundary from './ErrorBoundary';
 import { soundEngine } from '../utils/audio';
 
 export default function ObservatoryStudio({
@@ -22,6 +23,10 @@ export default function ObservatoryStudio({
   telemetry,
   isConnected,
   isStandalone,
+  connectionState,
+  onRetryLink,
+  onUseBrowserEngine,
+  onLicenseUpdated,
   previewUrl,
   gpsCoords,
   backendUrl,
@@ -194,7 +199,10 @@ export default function ObservatoryStudio({
       {/* Dynamic Island Telemetry Capsule */}
       <DynamicIsland
         telemetry={telemetry}
-        isConnected={isConnected || isStandalone}
+        isConnected={isConnected}
+        connectionState={connectionState}
+        onRetryLink={onRetryLink}
+        onUseBrowserEngine={onUseBrowserEngine}
         isCrimson={isCrimson}
         audioEnabled={audioEnabled}
         onToggleAudio={() => setAudioEnabled(soundEngine.toggleSound())}
@@ -204,62 +212,73 @@ export default function ObservatoryStudio({
 
       {/* Non-Alarmist Studio Toast Notice */}
       {studioNotice && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full border instrument-panel font-instrument text-xs text-[#E5A93C]">
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full border instrument-panel font-instrument text-xs ${
+            connectionState === 'offline' || connectionState === 'reconnecting' ? 'top-28' : 'top-20'
+          } ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`}
+        >
           {studioNotice}
         </div>
       )}
 
       {/* Hardware Optical Viewport */}
-      <Viewport
-        previewUrl={previewUrl}
-        telemetry={telemetry}
-        isCrimson={isCrimson}
-        gradingOpen={gradingOpen}
-        onUploadFiles={onUploadFiles}
-        onOpenPhoneCamera={onOpenPhoneCamera}
-        onToggleFolderWatch={onToggleFolderWatch}
-        onOpenSkyMap={onOpenSkyMap}
-        onOpenConnections={() => setCameraModalOpen(true)}
-        beforeAfter={beforeAfter}
-        starPsf={starPsf}
-        loadingPsf={loadingPsf}
-        onInspectStar={onInspectStar}
-        onClearStarPsf={onClearStarPsf}
-        referencePreviewUrl={referencePreviewUrl}
-        onRequestReferencePreview={onRequestReferencePreview}
-      />
+      <ErrorBoundary variant="panel" regionName="Optical Viewport" isCrimson={isCrimson} onReset={onResetStack}>
+        <Viewport
+          previewUrl={previewUrl}
+          telemetry={telemetry}
+          isCrimson={isCrimson}
+          gradingOpen={gradingOpen}
+          onUploadFiles={onUploadFiles}
+          onOpenPhoneCamera={onOpenPhoneCamera}
+          onToggleFolderWatch={onToggleFolderWatch}
+          onOpenSkyMap={onOpenSkyMap}
+          onOpenConnections={() => setCameraModalOpen(true)}
+          beforeAfter={beforeAfter}
+          starPsf={starPsf}
+          loadingPsf={loadingPsf}
+          onInspectStar={onInspectStar}
+          onClearStarPsf={onClearStarPsf}
+          referencePreviewUrl={referencePreviewUrl}
+          onRequestReferencePreview={onRequestReferencePreview}
+        />
+      </ErrorBoundary>
 
       {/* Collapsible Plain-Language & Pro Photo Editor */}
-      <PhotoEditorPanel
-        isOpen={gradingOpen}
-        onClose={() => setGradingOpen(false)}
-        isCrimson={isCrimson}
-        renderSettings={telemetry?.renderSettings}
-        histogram={telemetry?.histogram}
-        neuralProvider={telemetry?.neuralProvider}
-        computeMs={telemetry?.computeMs}
-        canUndo={canUndo}
-        canRedo={canRedo}
-        beforeAfter={beforeAfter}
-        onToggleBeforeAfter={() => setBeforeAfter((v) => !v)}
-        onUndo={onUndo}
-        onRedo={onRedo}
-        onAutoEnhance={onAutoEnhance}
-        onUpdateSettings={onUpdateRenderSettings}
-      />
+      <ErrorBoundary variant="panel" regionName="Photo Editor" isCrimson={isCrimson} onReset={() => setGradingOpen(false)}>
+        <PhotoEditorPanel
+          isOpen={gradingOpen}
+          onClose={() => setGradingOpen(false)}
+          isCrimson={isCrimson}
+          renderSettings={telemetry?.renderSettings}
+          histogram={telemetry?.histogram}
+          neuralProvider={telemetry?.neuralProvider}
+          computeMs={telemetry?.computeMs}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          beforeAfter={beforeAfter}
+          onToggleBeforeAfter={() => setBeforeAfter((v) => !v)}
+          onUndo={onUndo}
+          onRedo={onRedo}
+          onAutoEnhance={onAutoEnhance}
+          onUpdateSettings={onUpdateRenderSettings}
+        />
+      </ErrorBoundary>
 
       {/* Collapsible Subframe Quality Ledger */}
-      <SubframeLedger
-        isOpen={ledgerOpen}
-        onClose={() => setLedgerOpen(false)}
-        isCrimson={isCrimson}
-        subframes={telemetry?.subframes || []}
-        rejectedCount={telemetry?.rejectedFrames || 0}
-      />
+      <ErrorBoundary variant="panel" regionName="Subframe Ledger" isCrimson={isCrimson} onReset={() => setLedgerOpen(false)}>
+        <SubframeLedger
+          isOpen={ledgerOpen}
+          onClose={() => setLedgerOpen(false)}
+          isCrimson={isCrimson}
+          subframes={telemetry?.subframes || []}
+          rejectedCount={telemetry?.rejectedFrames || 0}
+        />
+      </ErrorBoundary>
 
       {/* Floating Ergonomic Dock */}
       <Dock
         isRunning={isRunning}
+        connectionState={connectionState}
         onStartSequence={onStartSequence}
         onStopSequence={onStopSequence}
         onResetStack={onResetStack}
@@ -280,6 +299,7 @@ export default function ObservatoryStudio({
         isOpen={sessionSheetOpen}
         onClose={() => setSessionSheetOpen(false)}
         isCrimson={isCrimson}
+        connectionState={connectionState}
         exposureSeconds={exposureSeconds}
         setExposureSeconds={setExposureSeconds}
         frameCount={frameCount}
@@ -322,6 +342,8 @@ export default function ObservatoryStudio({
         isCrimson={isCrimson}
         backendUrl={backendUrl}
         isStandalone={isStandalone}
+        connectionState={connectionState}
+        onUseBrowserEngine={onUseBrowserEngine}
         calibration={telemetry?.calibration}
         pairingStatus={telemetry?.pairing}
         mountStatus={telemetry?.mount}
@@ -340,6 +362,7 @@ export default function ObservatoryStudio({
         onClose={() => setLicenseModalOpen(false)}
         isCrimson={isCrimson}
         backendUrl={backendUrl}
+        onLicenseUpdated={onLicenseUpdated}
       />
     </div>
   );

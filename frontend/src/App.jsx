@@ -3,6 +3,7 @@ import EditorialShowcase from './components/EditorialShowcase';
 import ObservatoryStudio from './components/ObservatoryStudio';
 import SkyMapView from './components/SkyMapView';
 import PhoneCameraCapture from './components/PhoneCameraCapture';
+import ErrorBoundary from './components/ErrorBoundary';
 import { LocalAstroEngine, DEFAULT_LOCAL_RENDER_SETTINGS } from './utils/localAstroEngine';
 import { soundEngine } from './utils/audio';
 
@@ -43,7 +44,8 @@ export default function App() {
     typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
   const envBackend = import.meta.env.VITE_BACKEND_URL || '';
   const httpUrl = (customBackendUrl || envBackend || '').replace(/\/+$/, '');
-  const isStandalone = isGithubPages && !httpUrl;
+  const [useBrowserEngine, setUseBrowserEngine] = useState(() => isGithubPages && !httpUrl);
+  const isStandalone = useBrowserEngine;
 
   // Theme & OLED 656nm Crimson Mode
   const [isCrimson, setIsCrimson] = useState(() => {
@@ -59,14 +61,18 @@ export default function App() {
   const [isRunning, setIsRunning] = useState(false);
 
   // Telemetry & Engine State
-  const [isConnected, setIsConnected] = useState(false);
+  // Shared connection state: 'online' | 'reconnecting' | 'offline' | 'standalone'
+  const [wsState, setWsState] = useState('reconnecting');
+  const [wsReconnectNonce, setWsReconnectNonce] = useState(0);
+  const connectionState = isStandalone ? 'standalone' : wsState;
+  const isConnected = connectionState === 'online';
   const [telemetry, setTelemetry] = useState({
     stackCount: 0,
     totalExp: 0,
     fwhm: 0,
     snrGain: 0,
     qualityScore: 0,
-    neuralProvider: isStandalone ? 'On-Device Browser Engine' : 'ONNXRuntime',
+    neuralProvider: isStandalone ? 'On-Device Browser Engine' : null,
     computeMs: 0,
     rejectedFrames: 0,
     clippedPixels: 0,
@@ -106,6 +112,7 @@ export default function App() {
   const wsRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
   const reconnectAttemptRef = useRef(0);
+  const hasConnectedOnceRef = useRef(false);
   const prevStackCountRef = useRef(0);
   const wakeLockRef = useRef(null);
 
@@ -132,16 +139,21 @@ export default function App() {
     return `${wsProto}//${window.location.host}/ws`;
   }, [httpUrl, customBackendUrl]);
 
-  // Connect Backend WebSocket only when NOT running in standalone static HTTPS mode
+  // Connect Backend WebSocket only when NOT running in Browser Engine standalone mode
   useEffect(() => {
     if (isStandalone) {
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
       return undefined;
     }
 
     let unmounted = false;
     const wsUrl = resolveWsUrl();
 
-    const openSocket = () => {
+    const openSocket = (isManualOrInitial = false) => {
       if (
         unmounted ||
         (wsRef.current &&
@@ -150,14 +162,20 @@ export default function App() {
         return;
       }
 
+      if (isManualOrInitial || hasConnectedOnceRef.current) {
+        setWsState('reconnecting');
+      }
+
       try {
         const socket = new WebSocket(wsUrl);
         wsRef.current = socket;
         socket.binaryType = 'blob';
 
         socket.onopen = () => {
-          setIsConnected(true);
+          if (unmounted) return;
+          hasConnectedOnceRef.current = true;
           reconnectAttemptRef.current = 0;
+          setWsState('online');
         };
 
         socket.onmessage = (event) => {
@@ -202,29 +220,65 @@ export default function App() {
         };
 
         socket.onclose = () => {
-          setIsConnected(false);
-          wsRef.current = null;
+          if (wsRef.current === socket) {
+            wsRef.current = null;
+          }
           if (!unmounted) {
+            setIsRunning(false);
+            setWsState('offline');
             const backoff = Math.min(1000 * Math.pow(2, reconnectAttemptRef.current), 8000);
             reconnectAttemptRef.current += 1;
-            reconnectTimeoutRef.current = setTimeout(openSocket, backoff);
+            reconnectTimeoutRef.current = setTimeout(() => openSocket(false), backoff);
           }
         };
       } catch {
-        setIsConnected(false);
         if (!unmounted) {
-          reconnectTimeoutRef.current = setTimeout(openSocket, 3000);
+          setIsRunning(false);
+          setWsState('offline');
+          reconnectTimeoutRef.current = setTimeout(() => openSocket(false), 3000);
         }
       }
     };
 
-    openSocket();
+    openSocket(true);
     return () => {
       unmounted = true;
       if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-      if (wsRef.current) wsRef.current.close();
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
     };
-  }, [isStandalone, resolveWsUrl]);
+  }, [isStandalone, resolveWsUrl, wsReconnectNonce]);
+
+  const handleRetryLink = useCallback(() => {
+    soundEngine.playClick();
+    setUseBrowserEngine(false);
+    reconnectAttemptRef.current = 0;
+    if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    setWsState('reconnecting');
+    setWsReconnectNonce((n) => n + 1);
+  }, []);
+
+  const handleUseBrowserEngine = useCallback(() => {
+    soundEngine.playClick();
+    setIsRunning(false);
+    setUseBrowserEngine(true);
+    const localTel = localEngineRef.current.buildTelemetry();
+    setTelemetry((prev) => ({
+      ...prev,
+      ...localTel,
+      neuralProvider: 'On-Device Browser Engine',
+      sessionMetadata: prev.sessionMetadata,
+      license: prev.license,
+      pairing: prev.pairing,
+    }));
+    showNotice('Switched to On-Device Browser Engine.');
+  }, [showNotice]);
 
   // Initial /api/status fetch when backend active
   useEffect(() => {
@@ -292,12 +346,13 @@ export default function App() {
 
   const sendCommand = useCallback(
     (cmdObj) => {
-      if (isStandalone) return;
+      if (isStandalone) return false;
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify(cmdObj));
-      } else {
-        showNotice('Station link reconnecting...');
+        return true;
       }
+      showNotice('Station offline. Reconnect or switch to Browser Engine.');
+      return false;
     },
     [isStandalone, showNotice]
   );
@@ -315,8 +370,12 @@ export default function App() {
       setActiveView('camera');
       return;
     }
-    setIsRunning(true);
-    sendCommand({
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      setIsRunning(false);
+      showNotice('Station link offline. Retry Link or switch to Browser Engine.');
+      return;
+    }
+    const sent = sendCommand({
       command: 'START_SEQUENCE',
       exposure_seconds: Number(exposureSeconds),
       frame_count: Number(frameCount),
@@ -324,6 +383,9 @@ export default function App() {
       iso: iso === 'Auto' ? null : iso,
       bulb_mode: Boolean(bulbMode),
     });
+    if (sent) {
+      setIsRunning(true);
+    }
   };
 
   const handleStopSequence = () => {
@@ -434,58 +496,105 @@ export default function App() {
   const ingestSingleFile = useCallback(
     async (file, frameType = 'light', expSeconds = 15.0, pairCode = null) => {
       if (isStandalone) {
-        if (frameType !== 'light') {
-          const cal = await localEngineRef.current.addCalibrationFile(frameType, file);
-          setTelemetry((prev) => ({ ...prev, calibration: cal }));
-          return true;
+        try {
+          if (frameType !== 'light') {
+            const cal = await localEngineRef.current.addCalibrationFile(frameType, file);
+            setTelemetry((prev) => ({ ...prev, calibration: cal }));
+            return { ok: true, telemetry: { calibration: cal } };
+          }
+          const res = await localEngineRef.current.ingestFile(file, expSeconds);
+          if (res?.accepted) {
+            setTelemetry((prev) => ({ ...prev, ...res.telemetry }));
+            if (res.preview) setPreviewUrl(res.preview);
+            return { ok: true, telemetry: res.telemetry };
+          }
+          const reason = res?.reason || 'Frame rejected by On-Device Browser Engine';
+          return { ok: false, error: reason, reason, details: res?.details, telemetry: res?.telemetry };
+        } catch (err) {
+          const msg = err?.message || `Failed to decode ${file?.name || 'frame'}`;
+          return { ok: false, error: msg, reason: msg };
         }
-        const res = await localEngineRef.current.ingestFile(file, expSeconds);
-        if (res.accepted) {
-          setTelemetry((prev) => ({ ...prev, ...res.telemetry }));
-          if (res.preview) setPreviewUrl(res.preview);
-          return true;
-        }
-        return false;
       }
 
       const formData = new FormData();
       formData.append('file', file);
+
       if (frameType !== 'light') {
-        const r = await fetch(`${httpUrl}/api/calibration/upload?frame_type=${frameType}`, {
-          method: 'POST',
-          body: formData,
-        });
-        if (r.ok) {
-          const data = await r.json();
-          if (data.telemetry) setTelemetry(data.telemetry);
-          return true;
+        try {
+          const r = await fetch(`${httpUrl}/api/calibration/upload?frame_type=${frameType}`, {
+            method: 'POST',
+            body: formData,
+          });
+          const data = await r.json().catch(() => null);
+          if (r.ok) {
+            if (data?.telemetry) setTelemetry(data.telemetry);
+            return { ok: true, telemetry: data?.telemetry };
+          }
+          if (data?.telemetry) setTelemetry(data.telemetry);
+          const reason = data?.reason || data?.detail || `Calibration upload failed (HTTP ${r.status})`;
+          return { ok: false, error: reason, reason, details: data?.details, telemetry: data?.telemetry };
+        } catch (err) {
+          const msg = err?.message || 'Station unreachable while uploading calibration frame.';
+          return { ok: false, error: msg, reason: msg };
         }
-        return false;
       }
 
       const qp = new URLSearchParams({ exposure_seconds: String(expSeconds || 15) });
       if (pairCode) qp.set('pair_code', pairCode);
-      const r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, { method: 'POST', body: formData });
-      if (r.ok) {
-        const data = await r.json();
-        if (data.telemetry) setTelemetry(data.telemetry);
-        if (data.preview) setPreviewUrl(data.preview);
-        return true;
+
+      try {
+        const r = await fetch(`${httpUrl}/api/upload?${qp.toString()}`, { method: 'POST', body: formData });
+        const data = await r.json().catch(() => null);
+        if (r.ok) {
+          if (data?.telemetry) setTelemetry(data.telemetry);
+          if (data?.preview) setPreviewUrl(data.preview);
+          return { ok: true, telemetry: data?.telemetry };
+        }
+        if (data?.telemetry) {
+          setTelemetry(data.telemetry);
+        }
+        const reason = data?.reason || data?.detail || `Upload rejected (HTTP ${r.status})`;
+        return {
+          ok: false,
+          error: reason,
+          reason,
+          details: data?.details,
+          telemetry: data?.telemetry,
+        };
+      } catch (err) {
+        const msg = err?.message || 'Network error: station backend unreachable.';
+        return { ok: false, error: msg, reason: msg };
       }
-      return false;
     },
     [httpUrl, isStandalone]
   );
 
   const handleUploadFiles = useCallback(
     async (files, onProgress = null) => {
-      let okCount = 0;
+      let successCount = 0;
+      let failedCount = 0;
+      const errors = [];
       for (let i = 0; i < files.length; i++) {
-        const ok = await ingestSingleFile(files[i], 'light', exposureSeconds, initialParams.pair);
-        if (ok) okCount++;
+        const result = await ingestSingleFile(files[i], 'light', exposureSeconds, initialParams.pair);
+        if (result?.ok) {
+          successCount++;
+        } else {
+          failedCount++;
+          errors.push({
+            fileName: files[i]?.name || `Frame ${i + 1}`,
+            reason: result?.reason || result?.error || 'Upload failed',
+            details: result?.details,
+          });
+        }
         if (onProgress) onProgress(i, files[i].name);
       }
-      return okCount;
+      return {
+        successCount,
+        failedCount,
+        totalCount: files.length,
+        errors,
+        lastReason: errors.length > 0 ? errors[errors.length - 1].reason : null,
+      };
     },
     [exposureSeconds, ingestSingleFile, initialParams.pair]
   );
@@ -494,10 +603,26 @@ export default function App() {
     async (frameType, fileList) => {
       const files = Array.from(fileList || []);
       let count = 0;
+      let lastError = null;
       for (const f of files) {
-        if (await ingestSingleFile(f, frameType, exposureSeconds)) count++;
+        const res = await ingestSingleFile(f, frameType, exposureSeconds);
+        if (res?.ok) {
+          count++;
+        } else {
+          lastError = res?.reason || res?.error || `Failed to load ${f.name}`;
+        }
       }
-      showNotice(`Loaded ${count} ${frameType} calibration frame(s)`);
+      if (count > 0 && !lastError) {
+        showNotice(`Loaded ${count} ${frameType} calibration frame(s)`);
+        return { ok: true, count, total: files.length };
+      }
+      if (count > 0 && lastError) {
+        showNotice(`Loaded ${count}/${files.length} ${frameType} frame(s): ${lastError}`);
+        return { ok: false, count, total: files.length, error: lastError };
+      }
+      const errMsg = lastError || `Failed to upload ${frameType} calibration frame(s).`;
+      showNotice(errMsg);
+      return { ok: false, count: 0, total: files.length, error: errMsg };
     },
     [exposureSeconds, ingestSingleFile, showNotice]
   );
@@ -505,9 +630,13 @@ export default function App() {
   const handleClearCalibration = useCallback(
     async (frameType = 'all') => {
       if (isStandalone) {
-        const cal = localEngineRef.current.clearCalibration(frameType);
-        setTelemetry((prev) => ({ ...prev, calibration: cal }));
-        return;
+        try {
+          const cal = localEngineRef.current.clearCalibration(frameType);
+          setTelemetry((prev) => ({ ...prev, calibration: cal }));
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Failed to clear local calibration frames.' };
+        }
       }
       try {
         const r = await fetch(`${httpUrl}/api/calibration/clear`, {
@@ -515,12 +644,15 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ frame_type: frameType }),
         });
+        const data = await r.json().catch(() => null);
         if (r.ok) {
-          const data = await r.json();
-          if (data.telemetry) setTelemetry(data.telemetry);
+          if (data?.telemetry) setTelemetry(data.telemetry);
+          return { ok: true };
         }
-      } catch {
-        // Ignore clear error
+        const errMsg = data?.detail || data?.reason || `Failed to clear calibration (HTTP ${r.status})`;
+        return { ok: false, error: errMsg };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Station unreachable while clearing calibration.' };
       }
     },
     [httpUrl, isStandalone]
@@ -649,118 +781,139 @@ export default function App() {
 
   const handleSaveBackendUrl = useCallback((url) => {
     const clean = (url || '').trim().replace(/\/+$/, '');
-    if (clean) localStorage.setItem(BACKEND_STORAGE_KEY, clean);
-    else localStorage.removeItem(BACKEND_STORAGE_KEY);
+    if (clean) {
+      localStorage.setItem(BACKEND_STORAGE_KEY, clean);
+      setUseBrowserEngine(false);
+    } else {
+      localStorage.removeItem(BACKEND_STORAGE_KEY);
+    }
     setCustomBackendUrl(clean);
+  }, []);
+
+  const handleLicenseUpdated = useCallback((license) => {
+    setTelemetry((prev) => ({ ...prev, license }));
   }, []);
 
   if (activeView === 'skymap') {
     return (
-      <SkyMapView
-        isCrimson={isCrimson}
-        gpsCoords={gpsCoords}
-        backendUrl={httpUrl}
-        mountStatus={telemetry.mount}
-        activeTarget={telemetry.sessionMetadata}
-        onBack={() => setActiveView('studio')}
-        onSelectTarget={(meta, goStudio = true) => {
-          handleSaveMetadata({
-            objectName: meta.name,
-            raHours: meta.raHours,
-            decDeg: meta.decDeg,
-            focalLengthMm: meta.focalLengthMm,
-            siteLat: meta.siteLat,
-            siteLon: meta.siteLon,
-          });
-          showNotice(`Tracking ${meta.name}`);
-          if (goStudio) setActiveView('studio');
-        }}
-        onOpenCamera={() => setActiveView('camera')}
-      />
+      <ErrorBoundary variant="fullscreen" regionName="Sky Map" isCrimson={isCrimson} onReset={() => setActiveView('studio')}>
+        <SkyMapView
+          isCrimson={isCrimson}
+          gpsCoords={gpsCoords}
+          backendUrl={httpUrl}
+          mountStatus={telemetry.mount}
+          activeTarget={telemetry.sessionMetadata}
+          onBack={() => setActiveView('studio')}
+          onSelectTarget={(meta, goStudio = true) => {
+            handleSaveMetadata({
+              objectName: meta.name,
+              raHours: meta.raHours,
+              decDeg: meta.decDeg,
+              focalLengthMm: meta.focalLengthMm,
+              siteLat: meta.siteLat,
+              siteLon: meta.siteLon,
+            });
+            showNotice(`Tracking ${meta.name}`);
+            if (goStudio) setActiveView('studio');
+          }}
+          onOpenCamera={() => setActiveView('camera')}
+        />
+      </ErrorBoundary>
     );
   }
 
   if (activeView === 'camera') {
     return (
-      <PhoneCameraCapture
-        isCrimson={isCrimson}
-        pairCode={initialParams.pair || telemetry.pairing?.activeCode}
-        activeTargetName={telemetry.sessionMetadata?.objectName}
-        onBack={() => setActiveView('studio')}
-        onCaptureFile={ingestSingleFile}
-      />
+      <ErrorBoundary variant="fullscreen" regionName="Phone Camera" isCrimson={isCrimson} onReset={() => setActiveView('studio')}>
+        <PhoneCameraCapture
+          isCrimson={isCrimson}
+          pairCode={initialParams.pair || telemetry.pairing?.activeCode}
+          activeTargetName={telemetry.sessionMetadata?.objectName}
+          onBack={() => setActiveView('studio')}
+          onCaptureFile={ingestSingleFile}
+        />
+      </ErrorBoundary>
     );
   }
 
   if (activeView === 'editorial') {
     return (
-      <EditorialShowcase
-        isCrimson={isCrimson}
-        onToggleCrimson={toggleCrimson}
-        onOpenStudio={() => setActiveView('studio')}
-        onOpenSkyMap={() => setActiveView('skymap')}
-        onOpenPhoneCamera={() => setActiveView('camera')}
-        isConnected={isConnected}
-        isStandalone={isStandalone}
-        gpsCoords={gpsCoords}
-        telemetry={telemetry}
-      />
+      <ErrorBoundary variant="fullscreen" regionName="Observatory Showcase" isCrimson={isCrimson}>
+        <EditorialShowcase
+          isCrimson={isCrimson}
+          onToggleCrimson={toggleCrimson}
+          onOpenStudio={() => setActiveView('studio')}
+          onOpenSkyMap={() => setActiveView('skymap')}
+          onOpenPhoneCamera={() => setActiveView('camera')}
+          isConnected={isConnected}
+          isStandalone={isStandalone}
+          connectionState={connectionState}
+          gpsCoords={gpsCoords}
+          telemetry={telemetry}
+        />
+      </ErrorBoundary>
     );
   }
 
   return (
-    <ObservatoryStudio
-      isCrimson={isCrimson}
-      onToggleCrimson={toggleCrimson}
-      onBackEditorial={() => setActiveView('editorial')}
-      onOpenSkyMap={() => setActiveView('skymap')}
-      onOpenPhoneCamera={() => setActiveView('camera')}
-      telemetry={telemetry}
-      isConnected={isConnected}
-      isStandalone={isStandalone}
-      previewUrl={previewUrl}
-      gpsCoords={gpsCoords}
-      backendUrl={httpUrl}
-      isRunning={isRunning}
-      exposureSeconds={exposureSeconds}
-      setExposureSeconds={setExposureSeconds}
-      frameCount={frameCount}
-      setFrameCount={setFrameCount}
-      delaySeconds={delaySeconds}
-      setDelaySeconds={setDelaySeconds}
-      iso={iso}
-      setIso={setIso}
-      bulbMode={bulbMode}
-      setBulbMode={setBulbMode}
-      onStartSequence={handleStartSequence}
-      onStopSequence={handleStopSequence}
-      onResetStack={handleResetStack}
-      onUploadFiles={handleUploadFiles}
-      onUpdateRenderSettings={(patch) => applyRenderPatch(patch, true)}
-      onAutoEnhance={handleAutoEnhance}
-      onUndo={handleUndo}
-      onRedo={handleRedo}
-      canUndo={historyCounts.undo > 0}
-      canRedo={historyCounts.redo > 0}
-      onUploadCalibration={handleUploadCalibration}
-      onClearCalibration={handleClearCalibration}
-      onSaveMetadata={handleSaveMetadata}
-      onSaveBackendUrl={handleSaveBackendUrl}
-      onMountConnected={(m) => setTelemetry((p) => ({ ...p, mount: m }))}
-      onExportLocal={(fmt, proc) => localEngineRef.current.exportBlob(fmt, proc)}
-      folderWatchActive={folderWatchActive}
-      folderWatchName={folderWatchName}
-      onToggleFolderWatch={handleToggleFolderWatch}
-      studioNotice={studioNotice}
-      starPsf={starPsf}
-      loadingPsf={loadingPsf}
-      onInspectStar={handleInspectStar}
-      onClearStarPsf={() => {
-        setStarPsf(null);
-        setLoadingPsf(false);
-      }}
-      referencePreviewUrl={referencePreviewUrl}
-      onRequestReferencePreview={handleRequestReferencePreview}
-    />
+    <ErrorBoundary variant="fullscreen" regionName="Observatory Studio" isCrimson={isCrimson}>
+      <ObservatoryStudio
+        isCrimson={isCrimson}
+        onToggleCrimson={toggleCrimson}
+        onBackEditorial={() => setActiveView('editorial')}
+        onOpenSkyMap={() => setActiveView('skymap')}
+        onOpenPhoneCamera={() => setActiveView('camera')}
+        telemetry={telemetry}
+        isConnected={isConnected}
+        isStandalone={isStandalone}
+        connectionState={connectionState}
+        onRetryLink={handleRetryLink}
+        onUseBrowserEngine={handleUseBrowserEngine}
+        onLicenseUpdated={handleLicenseUpdated}
+        previewUrl={previewUrl}
+        gpsCoords={gpsCoords}
+        backendUrl={httpUrl}
+        isRunning={isRunning}
+        exposureSeconds={exposureSeconds}
+        setExposureSeconds={setExposureSeconds}
+        frameCount={frameCount}
+        setFrameCount={setFrameCount}
+        delaySeconds={delaySeconds}
+        setDelaySeconds={setDelaySeconds}
+        iso={iso}
+        setIso={setIso}
+        bulbMode={bulbMode}
+        setBulbMode={setBulbMode}
+        onStartSequence={handleStartSequence}
+        onStopSequence={handleStopSequence}
+        onResetStack={handleResetStack}
+        onUploadFiles={handleUploadFiles}
+        onUpdateRenderSettings={(patch) => applyRenderPatch(patch, true)}
+        onAutoEnhance={handleAutoEnhance}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        canUndo={historyCounts.undo > 0}
+        canRedo={historyCounts.redo > 0}
+        onUploadCalibration={handleUploadCalibration}
+        onClearCalibration={handleClearCalibration}
+        onSaveMetadata={handleSaveMetadata}
+        onSaveBackendUrl={handleSaveBackendUrl}
+        onMountConnected={(m) => setTelemetry((p) => ({ ...p, mount: m }))}
+        onExportLocal={(fmt, proc) => localEngineRef.current.exportBlob(fmt, proc)}
+        folderWatchActive={folderWatchActive}
+        folderWatchName={folderWatchName}
+        onToggleFolderWatch={handleToggleFolderWatch}
+        studioNotice={studioNotice}
+        starPsf={starPsf}
+        loadingPsf={loadingPsf}
+        onInspectStar={handleInspectStar}
+        onClearStarPsf={() => {
+          setStarPsf(null);
+          setLoadingPsf(false);
+        }}
+        referencePreviewUrl={referencePreviewUrl}
+        onRequestReferencePreview={handleRequestReferencePreview}
+      />
+    </ErrorBoundary>
   );
 }

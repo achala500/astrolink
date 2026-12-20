@@ -5,6 +5,7 @@ import {
   Download,
   Flame,
   ListChecks,
+  Lock,
   Moon,
   Play,
   RotateCcw,
@@ -16,6 +17,7 @@ import { soundEngine } from '../utils/audio';
 
 export default function Dock({
   isRunning,
+  connectionState = 'online',
   onStartSequence,
   onStopSequence,
   onResetStack,
@@ -31,6 +33,8 @@ export default function Dock({
   onToggleLedger,
 }) {
   const [confirmReset, setConfirmReset] = useState(false);
+  const canCapture = connectionState === 'online' || connectionState === 'standalone';
+  const effectiveRunning = canCapture && isRunning;
 
   const handleResetTap = () => {
     soundEngine.playClick();
@@ -139,7 +143,7 @@ export default function Dock({
 
         {/* Center Hero Capture Trigger */}
         <div className="flex items-center px-1">
-          {isRunning ? (
+          {effectiveRunning ? (
             <button
               id="dock-stop-sequence"
               type="button"
@@ -160,17 +164,35 @@ export default function Dock({
             <button
               id="dock-start-sequence"
               type="button"
+              disabled={!canCapture}
+              aria-disabled={!canCapture}
+              title={
+                canCapture
+                  ? connectionState === 'standalone'
+                    ? 'Open Browser Engine Camera Capture'
+                    : 'Start Hardware Capture Sequence'
+                  : 'Station offline — retry link or switch to Browser Engine to capture'
+              }
               onClick={() => {
+                if (!canCapture) return;
                 soundEngine.playClick();
                 onStartSequence();
               }}
-              className={`h-11 px-4 sm:px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all active:scale-95 ${
-                isCrimson
-                  ? 'bg-red-600 text-black hover:bg-red-500'
-                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+              className={`h-11 px-4 sm:px-5 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase transition-all ${
+                !canCapture
+                  ? isCrimson
+                    ? 'cursor-not-allowed border border-red-900/40 bg-red-950/30 text-red-900'
+                    : 'cursor-not-allowed border border-white/10 bg-[#1E2025] text-zinc-500'
+                  : isCrimson
+                    ? 'bg-red-600 text-black hover:bg-red-500 active:scale-95'
+                    : 'bg-[#E5A93C] text-black hover:bg-[#efc064] active:scale-95'
               }`}
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
+              {canCapture ? (
+                <Play className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Lock className="w-3.5 h-3.5" />
+              )}
               <span>Capture</span>
             </button>
           )}
