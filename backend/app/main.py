@@ -88,7 +88,12 @@ from backend.app.pipeline.neural import (
 )
 from backend.app.pipeline.satellites import detect_satellite_streaks
 from backend.app.pipeline.stacker import WelfordStacker
-from backend.app.pipeline.stretch import auto_stretch
+from backend.app.pipeline.stretch import (
+    _apply_mtf,
+    auto_stretch,
+    compute_auto_histogram_levels,
+    manual_histogram_stretch,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("astrolink.server")
@@ -106,6 +111,11 @@ DEFAULT_RENDER_SETTINGS: Dict[str, Any] = {
     "chromaticAlign": False,
     "revealDeepSky": True,
     "stretchMode": "asinh",  # "asinh" | "mtf" | "ghs" | "linear"
+    "mtfLinked": True,
+    "histBlack": 0.0,
+    "histMidtone": 0.5,
+    "histWhite": 1.0,
+    "histAuto": True,
     "targetBg": 0.22,
     "asinhBeta": 65.0,
     "ghsD": 3.5,
@@ -264,29 +274,60 @@ ws_manager = ConnectionManager()
 main_event_loop: Optional[asyncio.AbstractEventLoop] = None
 
 
-def _compute_rgb_histogram(rgb_u8: np.ndarray, bins: int = 64) -> Dict[str, List[int]]:
-    """Computes a 64-bin normalized RGB histogram (0..100) for UI display."""
-    if rgb_u8.ndim == 2:
-        hist = cv2.calcHist([rgb_u8], [0], None, [bins], [0, 256]).ravel()
-        max_v = float(np.max(hist)) if float(np.max(hist)) > 0 else 1.0
-        norm = [int(round((float(v) / max_v) * 100.0)) for v in hist]
-        return {"r": norm, "g": norm, "b": norm}
+def _empty_histogram(bins: int = 256) -> Dict[str, Any]:
+    return {
+        "r": [],
+        "g": [],
+        "b": [],
+        "log": {"r": [], "g": [], "b": []},
+        "linear": {"r": [], "g": [], "b": []},
+        "bins": bins,
+        "domain": "linear",
+        "autoLevels": {"black": 0.0, "midtone": 0.5, "white": 1.0},
+    }
 
-    channels = []
-    for c in range(3):
-        h = cv2.calcHist([rgb_u8], [c], None, [bins], [0, 256]).ravel()
-        channels.append(h)
+
+def _compute_rgb_histogram(img: np.ndarray, bins: int = 256) -> Dict[str, Any]:
+    """Computes a 256-bin RGB histogram in place (both log and linear vertical scales).
+
+    Supports pre-stretch float32 linear stacks [0.0, 1.0] as well as 8-bit uint8 arrays,
+    with zero full-frame buffer copies to stay strictly under the 200 MB RAM ceiling.
+    """
+    is_u8 = img.dtype == np.uint8
+    hist_range = [0, 256] if is_u8 else [0.0, 1.0001]
+    domain = "u8" if is_u8 else "linear"
+
+    if img.ndim == 2:
+        h = cv2.calcHist([img], [0], None, [bins], hist_range).ravel()
+        channels = [h, h, h]
+    else:
+        channels = [
+            cv2.calcHist([img], [c], None, [bins], hist_range).ravel()
+            for c in range(min(3, img.shape[2]))
+        ]
+        while len(channels) < 3:
+            channels.append(channels[-1])
 
     global_max = max(float(np.max(h)) for h in channels)
-    if global_max <= 0:
+    if global_max <= 0.0:
         global_max = 1.0
 
-    # Mild log compression so faint nebula distribution is visible alongside sky background peak
     log_denom = math.log1p(global_max)
-    res = {}
+    log_bins: Dict[str, List[int]] = {}
+    lin_bins: Dict[str, List[int]] = {}
     for key, h in zip(("r", "g", "b"), channels):
-        res[key] = [int(round((math.log1p(float(v)) / log_denom) * 100.0)) for v in h]
-    return res
+        log_bins[key] = [int(round((math.log1p(float(v)) / log_denom) * 100.0)) for v in h]
+        lin_bins[key] = [int(round((float(v) / global_max) * 100.0)) for v in h]
+
+    return {
+        "r": log_bins["r"],
+        "g": log_bins["g"],
+        "b": log_bins["b"],
+        "log": log_bins,
+        "linear": lin_bins,
+        "bins": bins,
+        "domain": domain,
+    }
 
 
 def _encode_webp_rgb(img_rgb_u8: np.ndarray, quality: int = 88) -> Tuple[Optional[bytes], Optional[str]]:
@@ -339,7 +380,7 @@ class AstrophotographySession:
         self.last_clipped_pixels: int = 0
         self.rejected_frames: int = 0
         self.last_zone_fwhm: List[List[float]] = [[0.0, 0.0, 0.0] for _ in range(3)]
-        self.last_histogram: Dict[str, List[int]] = {"r": [], "g": [], "b": []}
+        self.last_histogram: Dict[str, Any] = _empty_histogram()
         self.last_alert_message: Optional[str] = None
         self.last_preview_webp_b64: Optional[str] = None
         self.last_preview_webp_bytes: Optional[bytes] = None
@@ -377,7 +418,7 @@ class AstrophotographySession:
             self.last_clipped_pixels = 0
             self.rejected_frames = 0
             self.last_zone_fwhm = [[0.0, 0.0, 0.0] for _ in range(3)]
-            self.last_histogram = {"r": [], "g": [], "b": []}
+            self.last_histogram = _empty_histogram()
             self.last_alert_message = None
             self.last_preview_webp_b64 = None
             self.last_preview_webp_bytes = None
@@ -431,11 +472,57 @@ class AstrophotographySession:
         mode = str(self.render_settings.get("stretchMode", "asinh")).lower()
         target_bg = float(np.clip(self.render_settings.get("targetBg", 0.22), 0.05, 0.6))
         asinh_beta = float(np.clip(self.render_settings.get("asinhBeta", 65.0), 1.0, 500.0))
+        mtf_linked = bool(self.render_settings.get("mtfLinked", True))
+        hist_auto = bool(self.render_settings.get("histAuto", True))
+        hist_black = float(np.clip(self.render_settings.get("histBlack", 0.0), 0.0, 0.96))
+        hist_white = float(np.clip(self.render_settings.get("histWhite", 1.0), hist_black + 0.02, 1.0))
+        hist_midtone = float(
+            np.clip(self.render_settings.get("histMidtone", 0.5), hist_black + 0.01, hist_white - 0.01)
+        )
+
+        if not hist_auto:
+            if mode == "ghs":
+                span = max(1e-5, hist_white - hist_black)
+                rel_m = float(np.clip((hist_midtone - hist_black) / span, 1e-4, 1.0 - 1e-4))
+                ghs_u8 = apply_ghs_stretch(
+                    linear_img,
+                    stretch_d=float(self.render_settings.get("ghsD", 3.5)),
+                    local_b=float(self.render_settings.get("ghsB", 1.5)),
+                    symmetry_sp=float(self.render_settings.get("ghsSp", 0.12)),
+                    highlight_hp=min(float(self.render_settings.get("ghsHp", 0.92)), hist_white),
+                    black_point=max(float(self.render_settings.get("blackPoint", 0.0)), hist_black),
+                )
+                if abs(rel_m - 0.5) > 1e-3:
+                    ghs_f = ghs_u8.astype(np.float32) / 255.0
+                    return (_apply_mtf(ghs_f, rel_m) * 255.0).astype(np.uint8)
+                return ghs_u8
+            return manual_histogram_stretch(
+                linear_img,
+                black=hist_black,
+                midtone=hist_midtone,
+                white=hist_white,
+                mode=mode,
+                asinh_factor=asinh_beta,
+                linked_rgb=mtf_linked,
+            )
 
         if mode == "linear":
+            if hist_black > 1e-4 or hist_white < 0.9999 or abs(hist_midtone - 0.5) > 1e-3:
+                return manual_histogram_stretch(
+                    linear_img,
+                    black=hist_black,
+                    midtone=hist_midtone,
+                    white=hist_white,
+                    mode="linear",
+                )
             return (np.clip(linear_img, 0.0, 1.0) * 255.0).astype(np.uint8)
         if mode == "mtf":
-            return auto_stretch(linear_img, target_bg=target_bg, preserve_saturation=False)
+            return auto_stretch(
+                linear_img,
+                target_bg=target_bg,
+                preserve_saturation=False,
+                linked_rgb=mtf_linked,
+            )
         if mode == "ghs":
             return apply_ghs_stretch(
                 linear_img,
@@ -493,9 +580,14 @@ class AstrophotographySession:
 
             self.last_processed_linear = work.astype(np.float32, copy=True)
 
+            # Compute 256-bin RGB histogram directly on pre-stretch float32 linear stack
+            target_bg = float(np.clip(cfg.get("targetBg", 0.22), 0.05, 0.6))
+            hist = _compute_rgb_histogram(self.last_processed_linear, bins=256)
+            hist["autoLevels"] = compute_auto_histogram_levels(self.last_processed_linear, target_bg=target_bg)
+            self.last_histogram = hist
+
             stretched = self._apply_stretch(work)
             graded = apply_photographic_grading(stretched, cfg)
-            self.last_histogram = _compute_rgb_histogram(graded)
 
             webp_bytes, webp_b64 = _encode_webp_rgb(graded, quality=88)
             self.last_preview_webp_bytes = webp_bytes

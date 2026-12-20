@@ -18,6 +18,11 @@ export const DEFAULT_LOCAL_RENDER_SETTINGS = {
   chromaticAlign: false,
   revealDeepSky: true,
   stretchMode: 'asinh',
+  mtfLinked: true,
+  histBlack: 0.0,
+  histMidtone: 0.5,
+  histWhite: 1.0,
+  histAuto: true,
   targetBg: 0.22,
   asinhBeta: 65.0,
   ghsD: 3.5,
@@ -387,7 +392,16 @@ export class LocalAstroEngine {
       [0, 0, 0],
       [0, 0, 0],
     ];
-    this.lastHistogram = { r: [], g: [], b: [] };
+    this.lastHistogram = {
+      r: [],
+      g: [],
+      b: [],
+      log: { r: [], g: [], b: [] },
+      linear: { r: [], g: [], b: [] },
+      bins: 256,
+      domain: 'linear',
+      autoLevels: { black: 0.0, midtone: 0.5, white: 1.0 },
+    };
     this.lastComputeMs = 0;
     this.subframes = [];
     this.settings = { ...DEFAULT_LOCAL_RENDER_SETTINGS };
@@ -422,7 +436,16 @@ export class LocalAstroEngine {
       [0, 0, 0],
       [0, 0, 0],
     ];
-    this.lastHistogram = { r: [], g: [], b: [] };
+    this.lastHistogram = {
+      r: [],
+      g: [],
+      b: [],
+      log: { r: [], g: [], b: [] },
+      linear: { r: [], g: [], b: [] },
+      bins: 256,
+      domain: 'linear',
+      autoLevels: { black: 0.0, midtone: 0.5, white: 1.0 },
+    };
     this.subframes = [];
   }
 
@@ -703,15 +726,143 @@ export class LocalAstroEngine {
       }
     }
 
-    // 4. Display Transfer Stretch (Arcsinh / MTF / GHS / Linear)
+    // 3b. Compute 256-bin pre-stretch linear RGB histogram (both log & linear vertical scales)
     const lum = rgbToLuminance(work, nPixels);
     const stats = quickStats(lum);
     const c0 = Math.max(0, stats.med - 2.6 * stats.sigma);
     const targetBg = Math.max(0.05, Math.min(0.6, cfg.targetBg ?? 0.22));
-    const stretchMode = String(cfg.stretchMode || 'asinh').toLowerCase();
+    const xMedAuto = Math.max(1e-5, Math.min(0.99, (stats.med - c0) / Math.max(1e-5, 1 - c0)));
+    const autoDenom = xMedAuto * (1 - 2 * targetBg) + targetBg;
+    const autoM = Math.max(1e-4, Math.min(0.9999, (xMedAuto * (1 - targetBg)) / Math.max(1e-6, autoDenom)));
+    const autoBlack = Math.max(0, Math.min(0.96, c0));
+    const autoWhite = Math.max(autoBlack + 0.02, Math.min(1.0, stats.p99 > autoBlack + 0.02 ? 1.0 : 1.0));
+    const autoMid = Math.max(autoBlack + 0.01, Math.min(autoWhite - 0.01, autoBlack + autoM * (autoWhite - autoBlack)));
 
-    if (cfg.revealDeepSky && stretchMode !== 'linear') {
-      if (stretchMode === 'asinh') {
+    const binsR = new Uint32Array(256);
+    const binsG = new Uint32Array(256);
+    const binsB = new Uint32Array(256);
+    const histStride = Math.max(1, Math.floor(nPixels / 120000));
+    for (let p = 0; p < nPixels; p += histStride) {
+      const idx = p * 3;
+      binsR[Math.min(255, Math.max(0, Math.floor(work[idx] * 255)))] += 1;
+      binsG[Math.min(255, Math.max(0, Math.floor(work[idx + 1] * 255)))] += 1;
+      binsB[Math.min(255, Math.max(0, Math.floor(work[idx + 2] * 255)))] += 1;
+    }
+    let maxBin = 1;
+    for (let i = 0; i < 256; i++) {
+      if (binsR[i] > maxBin) maxBin = binsR[i];
+      if (binsG[i] > maxBin) maxBin = binsG[i];
+      if (binsB[i] > maxBin) maxBin = binsB[i];
+    }
+    const logD = Math.log1p(maxBin);
+    const logR = Array.from(binsR, (v) => Math.round((Math.log1p(v) / logD) * 100));
+    const logG = Array.from(binsG, (v) => Math.round((Math.log1p(v) / logD) * 100));
+    const logB = Array.from(binsB, (v) => Math.round((Math.log1p(v) / logD) * 100));
+    const linR = Array.from(binsR, (v) => Math.round((v / maxBin) * 100));
+    const linG = Array.from(binsG, (v) => Math.round((v / maxBin) * 100));
+    const linB = Array.from(binsB, (v) => Math.round((v / maxBin) * 100));
+    this._pendingLinearHistogram = {
+      r: logR,
+      g: logG,
+      b: logB,
+      log: { r: logR, g: logG, b: logB },
+      linear: { r: linR, g: linG, b: linB },
+      bins: 256,
+      domain: 'linear',
+      autoLevels: {
+        black: Number(autoBlack.toFixed(4)),
+        midtone: Number(autoMid.toFixed(4)),
+        white: Number(autoWhite.toFixed(4)),
+      },
+    };
+
+    // 4. Display Transfer Stretch (Arcsinh / MTF / GHS / Linear + Manual 3-handle support)
+    const stretchMode = String(cfg.stretchMode || 'asinh').toLowerCase();
+    const mtfLinked = cfg.mtfLinked !== false;
+    const histAuto = cfg.histAuto !== false;
+    const hBlack = Math.max(0, Math.min(0.96, Number(cfg.histBlack ?? 0.0)));
+    const hWhite = Math.max(hBlack + 0.02, Math.min(1.0, Number(cfg.histWhite ?? 1.0)));
+    const hMid = Math.max(hBlack + 0.01, Math.min(hWhite - 0.01, Number(cfg.histMidtone ?? 0.5)));
+    const hSpan = Math.max(1e-5, hWhite - hBlack);
+    const hRelM = Math.max(1e-4, Math.min(0.9999, (hMid - hBlack) / hSpan));
+
+    const applyMtfScalar = (x, m) => {
+      const xc = clamp01(x);
+      if (xc <= 0) return 0;
+      if (xc >= 1) return 1;
+      const denom = (2 * m - 1) * xc - m;
+      if (Math.abs(denom) < 1e-9) return xc;
+      return clamp01(((m - 1) * xc) / denom);
+    };
+
+    if (cfg.revealDeepSky) {
+      if (!histAuto) {
+        if (stretchMode === 'asinh') {
+          const beta = Math.max(2, cfg.asinhBeta ?? 65);
+          const denom = Math.asinh(beta);
+          for (let p = 0; p < nPixels; p++) {
+            const lNorm = clamp01((lum[p] - hBlack) / hSpan);
+            const sLum = applyMtfScalar(Math.asinh(beta * lNorm) / denom, hRelM);
+            const scale = lNorm > 1e-5 ? sLum / lNorm : 0;
+            const idx = p * 3;
+            work[idx] = clamp01(((work[idx] - hBlack) / hSpan) * scale);
+            work[idx + 1] = clamp01(((work[idx + 1] - hBlack) / hSpan) * scale);
+            work[idx + 2] = clamp01(((work[idx + 2] - hBlack) / hSpan) * scale);
+          }
+        } else if (stretchMode === 'ghs') {
+          const d = Math.max(0.1, cfg.ghsD ?? 3.5);
+          const b = Math.max(0.35, cfg.ghsB ?? 1.5);
+          const sp = Math.max(0.01, Math.min(0.85, cfg.ghsSp ?? 0.12));
+          const hp = Math.max(sp + 0.05, Math.min(hWhite, cfg.ghsHp ?? 0.92));
+          const normHi =
+            Math.asinh(d * Math.pow(hp - sp, 1 / b)) + Math.asinh(d * Math.pow(sp, 1 / b));
+          const anchor = Math.asinh(d * Math.pow(sp, 1 / b));
+          for (let p = 0; p < nPixels; p++) {
+            const lNorm = clamp01((lum[p] - hBlack) / hSpan);
+            const val =
+              lNorm < sp
+                ? anchor - Math.asinh(d * Math.pow(Math.max(0, sp - lNorm), 1 / b))
+                : anchor + Math.asinh(d * Math.pow(Math.max(0, lNorm - sp), 1 / b));
+            const sLum = applyMtfScalar(clamp01(val / Math.max(1e-5, normHi)), hRelM);
+            const scale = lNorm > 1e-5 ? sLum / lNorm : 0;
+            const idx = p * 3;
+            work[idx] = clamp01(((work[idx] - hBlack) / hSpan) * scale);
+            work[idx + 1] = clamp01(((work[idx + 1] - hBlack) / hSpan) * scale);
+            work[idx + 2] = clamp01(((work[idx + 2] - hBlack) / hSpan) * scale);
+          }
+        } else if (stretchMode === 'mtf' && !mtfLinked) {
+          const chR = new Float32Array(nPixels);
+          const chG = new Float32Array(nPixels);
+          const chB = new Float32Array(nPixels);
+          for (let p = 0; p < nPixels; p++) {
+            chR[p] = work[p * 3];
+            chG[p] = work[p * 3 + 1];
+            chB[p] = work[p * 3 + 2];
+          }
+          const bCh = [chR, chG, chB].map((ch) => {
+            const medC = quickMedian(ch);
+            return Math.max(0, Math.min(hWhite - 0.02, hBlack + (medC - stats.med)));
+          });
+          for (let p = 0; p < nPixels; p++) {
+            const idx = p * 3;
+            for (let c = 0; c < 3; c++) {
+              const spC = Math.max(1e-5, hWhite - bCh[c]);
+              work[idx + c] = applyMtfScalar((work[idx + c] - bCh[c]) / spC, hRelM);
+            }
+          }
+        } else {
+          // Linked MTF or Linear manual 3-handle stretch
+          for (let i = 0; i < work.length; i++) {
+            work[i] = applyMtfScalar((work[i] - hBlack) / hSpan, hRelM);
+          }
+        }
+      } else if (stretchMode === 'linear') {
+        if (hBlack > 1e-4 || hWhite < 0.9999 || Math.abs(hMid - 0.5) > 1e-3) {
+          for (let i = 0; i < work.length; i++) {
+            work[i] = applyMtfScalar((work[i] - hBlack) / hSpan, hRelM);
+          }
+        }
+      } else if (stretchMode === 'asinh') {
         const beta = Math.max(2, cfg.asinhBeta ?? 65);
         const denom = Math.asinh(beta);
         const xMed = clamp01((stats.med - c0) / Math.max(1e-5, 1 - c0));
@@ -749,14 +900,31 @@ export class LocalAstroEngine {
           work[idx + 1] = clamp01((work[idx + 1] - c0) / Math.max(1e-5, 1 - c0) * scale);
           work[idx + 2] = clamp01((work[idx + 2] - c0) / Math.max(1e-5, 1 - c0) * scale);
         }
-      } else {
-        // MTF
-        const xMed = Math.max(1e-5, Math.min(0.99, (stats.med - c0) / Math.max(1e-5, 1 - c0)));
-        const denom = xMed * (1 - 2 * targetBg) + targetBg;
-        const m = Math.max(1e-4, Math.min(0.9999, (xMed * (1 - targetBg)) / Math.max(1e-6, denom)));
+      } else if (mtfLinked) {
+        // Linked MTF (shared luminance parameters)
         for (let i = 0; i < work.length; i++) {
           const x = clamp01((work[i] - c0) / Math.max(1e-5, 1 - c0));
-          work[i] = clamp01(((m - 1) * x) / ((2 * m - 1) * x - m));
+          work[i] = applyMtfScalar(x, autoM);
+        }
+      } else {
+        // Unlinked per-channel MTF
+        const chStats = [0, 1, 2].map((c) => {
+          const ch = new Float32Array(nPixels);
+          for (let p = 0; p < nPixels; p++) ch[p] = work[p * 3 + c];
+          const s = quickStats(ch);
+          const cc0 = Math.max(0, s.med - 2.6 * s.sigma);
+          const xm = Math.max(1e-5, Math.min(0.99, (s.med - cc0) / Math.max(1e-5, 1 - cc0)));
+          const dn = xm * (1 - 2 * targetBg) + targetBg;
+          const mm = Math.max(1e-4, Math.min(0.9999, (xm * (1 - targetBg)) / Math.max(1e-6, dn)));
+          return { cc0, mm };
+        });
+        for (let p = 0; p < nPixels; p++) {
+          const idx = p * 3;
+          for (let c = 0; c < 3; c++) {
+            const { cc0, mm } = chStats[c];
+            const x = clamp01((work[idx + c] - cc0) / Math.max(1e-5, 1 - cc0));
+            work[idx + c] = applyMtfScalar(x, mm);
+          }
         }
       }
     }
@@ -927,7 +1095,7 @@ export class LocalAstroEngine {
     const rgba = this._processRgb(this.mean, this.width, this.height, this.settings);
     const { url, histogram } = this._encodePreview(rgba, this.width, this.height, this.settings);
     this.lastPreviewUrl = url;
-    this.lastHistogram = histogram;
+    this.lastHistogram = this._pendingLinearHistogram || histogram;
     this.lastComputeMs = Number((performance.now() - t0).toFixed(1));
     return {
       preview: url,

@@ -65,11 +65,127 @@ def _compute_mtf_parameters(
     return c0, c1, m
 
 
+def _sanitize_histogram_handles(
+    black: float,
+    midtone: float,
+    white: float,
+) -> tuple[float, float, float]:
+    """Clamps and enforces strict handle ordering: 0.0 <= black < midtone < white <= 1.0."""
+    b = float(np.clip(black, 0.0, 0.96))
+    w = float(np.clip(white, b + 0.02, 1.0))
+    m_pos = float(np.clip(midtone, b + 0.01, w - 0.01))
+    return b, m_pos, w
+
+
+def compute_auto_histogram_levels(
+    image_float32: np.ndarray,
+    target_bg: float = 0.25,
+) -> dict[str, float]:
+    """Computes normalized [0, 1] auto-stretch handle positions without full-frame copies."""
+    img = image_float32
+    if img.size == 0:
+        return {"black": 0.0, "midtone": 0.5, "white": 1.0}
+
+    # Subsample large frames via strided views (zero full-frame copy)
+    h, w = img.shape[:2]
+    step = max(1, min(h, w) // 256)
+    sub = img[::step, ::step]
+    if sub.ndim == 3 and sub.shape[2] >= 3:
+        lum = (0.2126 * sub[:, :, 0] + 0.7152 * sub[:, :, 1] + 0.0722 * sub[:, :, 2]).astype(np.float32)
+    elif sub.ndim == 3:
+        lum = sub[:, :, 0].astype(np.float32)
+    else:
+        lum = sub.astype(np.float32)
+
+    c0, c1, m = _compute_mtf_parameters(lum, target_bg=target_bg)
+    b = float(np.clip(c0, 0.0, 0.96))
+    w_pt = float(np.clip(c1, b + 0.02, 1.0))
+    mid_abs = b + m * (w_pt - b)
+    b, mid_abs, w_pt = _sanitize_histogram_handles(b, mid_abs, w_pt)
+    return {
+        "black": round(b, 4),
+        "midtone": round(mid_abs, 4),
+        "white": round(w_pt, 4),
+    }
+
+
+def manual_histogram_stretch(
+    image_float32: np.ndarray,
+    black: float = 0.0,
+    midtone: float = 0.5,
+    white: float = 1.0,
+    mode: str = "mtf",
+    asinh_factor: float = 65.0,
+    linked_rgb: bool = True,
+) -> np.ndarray:
+    """Applies manual 3-handle (black, midtone, white) display stretch to linear float32 data.
+
+    Enforces black < midtone < white and supports MTF (linked/unlinked), Arcsinh, and Linear modes.
+    """
+    img = image_float32.astype(np.float32, copy=False)
+    b, mid_abs, w_pt = _sanitize_histogram_handles(black, midtone, white)
+    span = max(1e-5, w_pt - b)
+    m = float(np.clip((mid_abs - b) / span, 1e-4, 1.0 - 1e-4))
+    mode_l = str(mode or "mtf").lower()
+
+    if img.ndim == 2:
+        norm = np.clip((img - b) / span, 0.0, 1.0)
+        if mode_l == "asinh":
+            beta = max(1.0, float(asinh_factor))
+            norm = np.arcsinh(beta * norm) / float(np.arcsinh(beta))
+        stretched = _apply_mtf(norm, m)
+        return (stretched * 255.0).astype(np.uint8)
+
+    if img.ndim == 3:
+        if mode_l == "asinh":
+            if img.shape[2] == 3:
+                lum = 0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2]
+            else:
+                lum = np.mean(img, axis=2)
+
+            lum_norm = np.clip((lum - b) / span, 0.0, 1.0)
+            beta = max(1.0, float(asinh_factor))
+            stretched_lum = np.arcsinh(beta * lum_norm) / float(np.arcsinh(beta))
+            stretched_lum = _apply_mtf(stretched_lum, m)
+
+            scale_factor = np.zeros_like(lum_norm)
+            valid_lum = lum_norm > 1e-6
+            scale_factor[valid_lum] = stretched_lum[valid_lum] / lum_norm[valid_lum]
+
+            out_channels = []
+            for c in range(img.shape[2]):
+                ch_norm = np.clip((img[:, :, c] - b) / span, 0.0, 1.0)
+                out_channels.append(np.clip(ch_norm * scale_factor, 0.0, 1.0))
+            return (np.stack(out_channels, axis=2) * 255.0).astype(np.uint8)
+
+        if mode_l == "mtf" and not linked_rgb and img.shape[2] == 3:
+            # Unlinked per-channel MTF: align each channel's sky background median independently
+            lum = 0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2]
+            med_lum = float(np.median(lum))
+            out_channels = []
+            for c in range(3):
+                ch = img[:, :, c]
+                med_c = float(np.median(ch))
+                b_c = float(np.clip(b + (med_c - med_lum), 0.0, w_pt - 0.02))
+                span_c = max(1e-5, w_pt - b_c)
+                norm = np.clip((ch - b_c) / span_c, 0.0, 1.0)
+                out_channels.append(_apply_mtf(norm, m))
+            return (np.stack(out_channels, axis=2) * 255.0).astype(np.uint8)
+
+        # Linked MTF or Linear with manual levels & midtone transfer
+        norm = np.clip((img - b) / span, 0.0, 1.0)
+        stretched = _apply_mtf(norm, m)
+        return (stretched * 255.0).astype(np.uint8)
+
+    raise ValueError(f"Expected 2D or 3D image, got shape {img.shape}")
+
+
 def auto_stretch(
     image_float32: np.ndarray,
     target_bg: float = 0.25,
     preserve_saturation: bool = False,
     asinh_factor: float = 100.0,
+    linked_rgb: bool = True,
 ) -> np.ndarray:
     """Converts linear 16/32-bit astrophotography frames to crisp 8-bit display previews.
 
@@ -83,6 +199,8 @@ def auto_stretch(
         target_bg: Target background brightness level (default 0.25, i.e., 25% gray).
         preserve_saturation: If True, uses Arcsinh luminance stretch on color images.
         asinh_factor: Stretch strength factor for Arcsinh mapping (default 100.0).
+        linked_rgb: In MTF mode, True computes one shared luminance stretch across all
+            channels; False stretches each RGB channel independently to neutralize casts.
 
     Returns:
         Crisp 8-bit display preview image (uint8, [0, 255]).
@@ -132,8 +250,18 @@ def auto_stretch(
 
             stacked_stretched = np.stack(out_channels, axis=2)
             return (stacked_stretched * 255.0).astype(np.uint8)
+        elif linked_rgb:
+            # Linked RGB MTF: single shared luminance stretch preserves natural star color
+            if img.shape[2] == 3:
+                lum = 0.2126 * img[:, :, 0] + 0.7152 * img[:, :, 1] + 0.0722 * img[:, :, 2]
+            else:
+                lum = np.mean(img, axis=2)
+            c0, c1, m = _compute_mtf_parameters(lum, target_bg=target_bg)
+            norm = np.clip((img - c0) / (c1 - c0), 0.0, 1.0)
+            stretched = _apply_mtf(norm, m)
+            return (stretched * 255.0).astype(np.uint8)
         else:
-            # Linked/Unlinked MTF stretch across channels
+            # Unlinked per-channel MTF stretch to neutralize color casts
             out_channels = []
             for c in range(img.shape[2]):
                 ch = img[:, :, c]
