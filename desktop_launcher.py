@@ -6,7 +6,6 @@ Used as the main execution entrypoint for PyInstaller single-executable bundles.
 """
 
 import logging
-import os
 import socket
 import sys
 import threading

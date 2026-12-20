@@ -8,7 +8,6 @@ immediately read into RAM buffers and passed to the ingestion queue.
 from __future__ import annotations
 
 import logging
-import os
 import queue
 import shutil
 import subprocess  # nosec B404
