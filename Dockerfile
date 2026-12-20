@@ -20,7 +20,8 @@ WORKDIR /app
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PORT=8080
+    PORT=8080 \
+    HOME=/home/appuser
 
 # Install required system shared libraries for OpenCV, LibRaw, and camera tethering
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -31,7 +32,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gphoto2 \
     libraw20 \
     curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 --system appuser \
+    && useradd --uid 10001 --gid 10001 --system --create-home --home-dir /home/appuser --shell /usr/sbin/nologin appuser \
+    && mkdir -p /home/appuser/.astrolink/attachments \
+    && chown -R appuser:appuser /home/appuser/.astrolink
 
 # Install Python requirements
 COPY requirements.txt ./
@@ -43,6 +48,8 @@ COPY desktop_launcher.py astrolink_camera_agent.py ./
 
 # Copy pre-built React frontend assets from Stage 1 into frontend/dist
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+
+USER 10001:10001
 
 EXPOSE 8080
 
