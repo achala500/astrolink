@@ -114,12 +114,12 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
         className={`w-full max-w-md rounded-2xl border shadow-2xl p-6 max-h-[90vh] overflow-y-auto ${
           isCrimson
             ? 'bg-black border-red-900/60 text-red-400'
-            : 'instrument-panel text-[#F4F3EF]'
+            : 'instrument-panel text-ink'
         }`}
       >
-        <div className="flex items-center justify-between mb-5 pb-3 border-b border-white/[0.08]">
+        <div className="flex items-center justify-between mb-5 pb-3 border-b border-line/[0.08]">
           <div className="flex items-center gap-2.5">
-            <User className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+            <User className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-accent'}`} />
             <div>
               <h2 className="text-sm font-semibold tracking-tight">Observer Profile & Optics</h2>
               <p className="font-instrument text-[10px] opacity-55">
@@ -130,7 +130,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            className="p-1.5 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
           >
             <X className="w-4 h-4" />
           </button>
@@ -145,7 +145,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
               value={profile.observerName}
               onChange={(e) => setProfile((p) => ({ ...p, observerName: e.target.value }))}
               placeholder="e.g., Alex Mercer"
-              className="w-full h-10 px-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
+              className="w-full h-10 px-3 rounded-xl text-xs bg-black/70 border border-line/15 outline-none focus:border-accent"
             />
           </div>
 
@@ -157,7 +157,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
                 value={profile.sensorName}
                 onChange={(e) => setProfile((p) => ({ ...p, sensorName: e.target.value }))}
                 placeholder="e.g., Canon EOS R6"
-                className="w-full h-10 px-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
+                className="w-full h-10 px-3 rounded-xl text-xs bg-black/70 border border-line/15 outline-none focus:border-accent"
               />
             </div>
             <div>
@@ -169,7 +169,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
                 step="1"
                 value={profile.focalLengthMm}
                 onChange={(e) => setProfile((p) => ({ ...p, focalLengthMm: e.target.value }))}
-                className="w-full h-10 px-3 rounded-xl text-xs font-instrument bg-black/70 border border-white/15 outline-none focus:border-[#E5A93C]"
+                className="w-full h-10 px-3 rounded-xl text-xs font-instrument bg-black/70 border border-line/15 outline-none focus:border-accent"
               />
             </div>
           </div>
@@ -178,10 +178,10 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
             type="submit"
             className={`w-full h-10 rounded-full flex items-center justify-center gap-2 font-semibold text-xs uppercase tracking-wider transition-all ${
               savedNotice
-                ? 'bg-[#38B2AC] text-black'
+                ? 'bg-secondary text-black'
                 : isCrimson
                   ? 'bg-red-600 text-black'
-                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                  : 'bg-accent text-black hover:bg-accent-hover'
             }`}
           >
             {savedNotice ? <Check className="w-4 h-4" /> : <Compass className="w-4 h-4" />}
@@ -192,12 +192,12 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
         {/* Optional Firebase Cloud Sync (only when configured with real keys) */}
         {isFirebaseConfigured ? (
           user ? (
-            <div className="space-y-3 pt-4 border-t border-white/[0.08]">
-              <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-between">
+            <div className="space-y-3 pt-4 border-t border-line/[0.08]">
+              <div className="p-3 rounded-xl bg-surface/[0.03] border border-line/[0.08] flex items-center justify-between">
                 <div className="overflow-hidden">
                   <p className="text-xs font-semibold truncate">{user.email || 'Authenticated Observer'}</p>
                   <p className="text-[10px] opacity-60 flex items-center gap-1">
-                    <Cloud className="w-3 h-3 text-[#38B2AC]" />
+                    <Cloud className="w-3 h-3 text-secondary" />
                     <span>UID {user.uid.slice(0, 8)}</span>
                   </p>
                 </div>
@@ -211,13 +211,13 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
               </div>
             </div>
           ) : (
-            <div className="space-y-3 pt-4 border-t border-white/[0.08]">
+            <div className="space-y-3 pt-4 border-t border-line/[0.08]">
               <div className="label-micro opacity-55">CLOUD ACCOUNT SYNC</div>
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={loading}
-                className="w-full h-10 rounded-full font-semibold text-xs uppercase tracking-wider bg-[#F4F3EF] text-black hover:bg-white"
+                className="w-full h-10 rounded-full font-semibold text-xs uppercase tracking-wider bg-ink text-black hover:bg-ink-strong"
               >
                 Continue with Google
               </button>
@@ -229,7 +229,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Astronomer Email"
-                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none"
+                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-line/15 outline-none"
                   />
                 </div>
                 <div className="relative">
@@ -239,14 +239,14 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Password"
-                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-white/15 outline-none"
+                    className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-black/70 border border-line/15 outline-none"
                   />
                 </div>
-                {error && <p className="text-[11px] text-[#fca5a5] font-instrument">{error}</p>}
+                {error && <p className="text-[11px] text-danger-soft font-instrument">{error}</p>}
                 <button
                   type="submit"
                   disabled={loading || !email || !password}
-                  className="w-full h-9 rounded-full border border-white/15 bg-white/[0.05] text-xs font-semibold uppercase tracking-wider"
+                  className="w-full h-9 rounded-full border border-line/15 bg-surface/[0.05] text-xs font-semibold uppercase tracking-wider"
                 >
                   {isRegistering ? 'Create Account' : 'Sign In'}
                 </button>
@@ -261,7 +261,7 @@ export default function AuthModal({ isOpen, onClose, isCrimson, onSaveMetadata }
             </div>
           )
         ) : (
-          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.07] text-[11px] opacity-70 leading-relaxed">
+          <div className="p-3 rounded-xl bg-surface/[0.02] border border-line/[0.07] text-[11px] opacity-70 leading-relaxed">
             Zero-Cloud Mode Active: observer profile, FITS metadata, stacking, and exports stay private on your station without third-party auth keys.
           </div>
         )}

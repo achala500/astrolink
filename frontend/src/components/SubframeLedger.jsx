@@ -19,12 +19,12 @@ export default function SubframeLedger({
       className={`fixed top-20 left-4 bottom-24 z-40 w-[92vw] max-w-md rounded-2xl border shadow-2xl flex flex-col overflow-hidden spring-transition ${
         isCrimson
           ? 'bg-black/95 border-red-900/50 text-red-400'
-          : 'instrument-panel text-[#F4F3EF]'
+          : 'instrument-panel text-ink'
       }`}
     >
-      <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center justify-between flex-shrink-0">
+      <div className="px-4 py-3.5 border-b border-line/[0.08] flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-2">
-          <Activity className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-[#38B2AC]'}`} />
+          <Activity className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-secondary'}`} />
           <div>
             <h2 className="text-xs font-semibold uppercase tracking-wider">Subframe Ledger</h2>
             <p className="font-instrument text-[10px] opacity-55">
@@ -39,7 +39,7 @@ export default function SubframeLedger({
             soundEngine.playClick();
             onClose();
           }}
-          className="p-1.5 rounded-lg hover:bg-white/10 opacity-60 hover:opacity-100"
+          className="p-1.5 rounded-lg hover:bg-surface/10 opacity-60 hover:opacity-100"
         >
           <X className="w-4 h-4" />
         </button>
@@ -62,14 +62,14 @@ export default function SubframeLedger({
             return (
               <div
                 key={`${item.index}-${item.filename}`}
-                className="p-3 rounded-xl border border-white/[0.07] bg-white/[0.02] space-y-1.5 text-xs"
+                className="p-3 rounded-xl border border-line/[0.07] bg-surface/[0.02] space-y-1.5 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     {accepted ? (
-                      <CheckCircle2 className={`w-3.5 h-3.5 flex-shrink-0 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+                      <CheckCircle2 className={`w-3.5 h-3.5 flex-shrink-0 ${isCrimson ? 'text-red-400' : 'text-secondary'}`} />
                     ) : (
-                      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 text-amber-400" />
+                      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 text-accent" />
                     )}
                     <span className="font-instrument text-[11px] font-semibold truncate">
                       #{String(item.index).padStart(2, '0')} · {item.filename}
@@ -80,8 +80,8 @@ export default function SubframeLedger({
                       accepted
                         ? isCrimson
                           ? 'bg-red-950/60 text-red-300'
-                          : 'bg-[#38B2AC]/15 text-[#38B2AC]'
-                        : 'bg-amber-500/15 text-amber-300'
+                          : 'bg-secondary/15 text-secondary'
+                        : 'bg-accent/15 text-accent'
                     }`}
                   >
                     {accepted ? `SCORE ${item.score}` : 'REJECTED'}
@@ -108,7 +108,7 @@ export default function SubframeLedger({
                     </div>
                   </div>
                 ) : (
-                  <div className="font-instrument text-[10px] text-amber-300/80">
+                  <div className="font-instrument text-[10px] text-accent/80">
                     Gate: {item.reason} (ecc={item.eccentricity})
                   </div>
                 )}

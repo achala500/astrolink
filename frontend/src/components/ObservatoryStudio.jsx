@@ -83,7 +83,7 @@ export default function ObservatoryStudio({
   return (
     <div
       className={`fixed inset-0 w-full h-[100dvh] overflow-hidden select-none ${
-        isCrimson ? 'theme-crimson bg-black text-red-500' : 'bg-black text-[#F4F3EF]'
+        isCrimson ? 'theme-crimson bg-black text-red-500' : 'bg-black text-ink'
       }`}
     >
       {/* Top Studio Control Bar (Top-Left) */}
@@ -96,7 +96,7 @@ export default function ObservatoryStudio({
             onBackEditorial();
           }}
           className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
-            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-line/25'
           }`}
           title="Return to Observatory Home"
         >
@@ -114,11 +114,11 @@ export default function ObservatoryStudio({
             setCameraModalOpen(true);
           }}
           className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
-            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-line/25'
           }`}
           title="Devices, QR Pair, Calibration & Cloud Hub"
         >
-          <Smartphone className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+          <Smartphone className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-accent'}`} />
           <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
             Connect
           </span>
@@ -132,11 +132,11 @@ export default function ObservatoryStudio({
             onOpenSkyMap();
           }}
           className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
-            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-line/25'
           }`}
           title={activeTargetObj ? `Target: ${activeTargetObj}` : 'Real-Time Sky Map & Target Planner'}
         >
-          <Compass className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+          <Compass className={`w-3.5 h-3.5 ${isCrimson ? 'text-red-400' : 'text-secondary'}`} />
           <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
             {activeTargetObj ? activeTargetObj.split(' ')[0] : 'Sky Map'}
           </span>
@@ -150,7 +150,7 @@ export default function ObservatoryStudio({
             onOpenPhoneCamera();
           }}
           className={`h-9 w-9 rounded-full flex items-center justify-center border shadow-xl transition-all active:scale-95 ${
-            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-line/25'
           }`}
           title="Open Phone Camera"
         >
@@ -165,11 +165,11 @@ export default function ObservatoryStudio({
             setLicenseModalOpen(true);
           }}
           className={`h-9 px-2.5 2xl:px-3 rounded-full flex items-center gap-1.5 border shadow-xl transition-all active:scale-95 ${
-            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-line/25'
           }`}
           title="Offline Ed25519 License Status"
         >
-          <KeyRound className={`w-3.5 h-3.5 ${isUnlimited ? 'text-[#38B2AC]' : 'text-[#E5A93C]'}`} />
+          <KeyRound className={`w-3.5 h-3.5 ${isUnlimited ? 'text-secondary' : 'text-accent'}`} />
           <span className="font-instrument text-[10px] font-semibold uppercase tracking-wider hidden 2xl:inline">
             {isUnlimited ? 'PRO' : 'TRIAL'}
           </span>
@@ -183,7 +183,7 @@ export default function ObservatoryStudio({
             setAuthModalOpen(true);
           }}
           className={`h-9 w-9 rounded-full flex items-center justify-center border shadow-xl transition-all active:scale-95 ${
-            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-white/25'
+            isCrimson ? 'bg-black/95 border-red-900/50 text-red-400' : 'instrument-panel hover:border-line/25'
           }`}
           title="Observer & Optics Profile"
         >
@@ -204,7 +204,7 @@ export default function ObservatoryStudio({
 
       {/* Non-Alarmist Studio Toast Notice */}
       {studioNotice && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full border instrument-panel font-instrument text-xs text-[#E5A93C]">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full border instrument-panel font-instrument text-xs text-accent">
           {studioNotice}
         </div>
       )}

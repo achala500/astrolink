@@ -171,7 +171,9 @@ export default function EditorialShowcase({
             ? isCrimson
               ? 'rgba(239, 68, 68, 0.45)'
               : 'rgba(56, 178, 172, 0.35)'
-            : 'rgba(255, 255, 255, 0.06)';
+            : isCrimson
+              ? 'rgba(220, 38, 38, 0.14)'
+              : 'rgba(255, 255, 255, 0.06)';
         ctx.lineWidth = idx === 0 ? 1.3 : 0.7;
         ctx.beginPath();
         ctx.arc(cx, cy, rMax * f, 0, Math.PI * 2);
@@ -226,7 +228,7 @@ export default function EditorialShowcase({
         ctx.fill();
 
         if (st.mag < 1.1) {
-          ctx.fillStyle = 'rgba(244, 243, 239, 0.62)';
+          ctx.fillStyle = isCrimson ? 'rgba(239, 68, 68, 0.62)' : 'rgba(244, 243, 239, 0.62)';
           ctx.font = '9px "Inter", sans-serif';
           ctx.fillText(st.name, p.x + r + 3, p.y + 3);
         }
@@ -312,18 +314,18 @@ export default function EditorialShowcase({
   return (
     <div
       className={`relative min-h-screen w-full overflow-x-hidden ${
-        isCrimson ? 'theme-crimson bg-black text-red-500' : 'bg-black text-[#F4F3EF]'
+        isCrimson ? 'theme-crimson bg-black text-red-500' : 'bg-black text-ink'
       }`}
     >
       <div className="fixed inset-0 sensor-grain-overlay z-10 pointer-events-none" />
 
       {/* Precision Navigation */}
-      <header className="sticky top-0 z-50 border-b border-white/[0.07] bg-black/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-50 border-b border-line/[0.07] bg-black/85 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
           <a href="#top" className="flex items-center gap-3 group">
             <svg
               className={`w-6 h-6 transition-transform duration-500 group-hover:rotate-45 ${
-                isCrimson ? 'text-red-500' : 'text-[#E5A93C]'
+                isCrimson ? 'text-red-500' : 'text-accent'
               }`}
               viewBox="0 0 24 24"
               fill="none"
@@ -354,10 +356,10 @@ export default function EditorialShowcase({
           </nav>
 
           <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/[0.08] bg-white/[0.02]">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full border border-line/[0.08] bg-surface/[0.02]">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  isConnected || isStandalone ? (isCrimson ? 'bg-red-500' : 'bg-[#38B2AC]') : 'bg-amber-500/70'
+                  isConnected || isStandalone ? (isCrimson ? 'bg-red-500' : 'bg-secondary') : 'bg-accent/70'
                 }`}
               />
               <span className="label-micro opacity-70">{engineLabel}</span>
@@ -373,7 +375,7 @@ export default function EditorialShowcase({
               className={`h-9 w-9 rounded-full border flex items-center justify-center transition-all active:scale-95 ${
                 isCrimson
                   ? 'bg-red-600 text-black border-red-500'
-                  : 'border-white/10 hover:border-white/25 text-[#8C9099] hover:text-[#F4F3EF]'
+                  : 'border-line/10 hover:border-line/25 text-ink-secondary hover:text-ink'
               }`}
               title="Toggle 656nm Crimson Night Vision"
             >
@@ -390,7 +392,7 @@ export default function EditorialShowcase({
               className={`h-9 px-4 rounded-full text-xs font-medium tracking-wide flex items-center gap-2 transition-all active:scale-95 ${
                 isCrimson
                   ? 'bg-red-600 text-black hover:bg-red-500'
-                  : 'bg-[#F4F3EF] text-black hover:bg-white'
+                  : 'bg-ink text-black hover:bg-ink-strong'
               }`}
             >
               <span>Open Studio</span>
@@ -419,10 +421,10 @@ export default function EditorialShowcase({
 
               {/* Live Right-Now Sky Highlights (Calculated From J2000 Ephemeris) */}
               {liveSkySummary.topTargets.length > 0 && (
-                <div className="p-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.02] space-y-2">
+                <div className="p-3.5 rounded-2xl border border-line/[0.08] bg-surface/[0.02] space-y-2">
                   <div className="flex items-center justify-between label-micro opacity-60">
                     <span>VISIBLE OVERHEAD NOW ({siteLat.toFixed(1)}°, {siteLon.toFixed(1)}°)</span>
-                    <span className="text-[#E5A93C]">MOON {liveSkySummary.moon.illuminationPct}%</span>
+                    <span className="text-accent">MOON {liveSkySummary.moon.illuminationPct}%</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {liveSkySummary.topTargets.slice(0, 4).map((t) => (
@@ -433,9 +435,9 @@ export default function EditorialShowcase({
                           soundEngine.playClick();
                           onOpenSkyMap();
                         }}
-                        className="px-2.5 py-1 rounded-lg border border-white/10 bg-black/70 hover:border-[#E5A93C] text-[11px] font-instrument"
+                        className="px-2.5 py-1 rounded-lg border border-line/10 bg-black/70 hover:border-accent text-[11px] font-instrument"
                       >
-                        <span className="text-[#E5A93C] font-semibold mr-1">{t.id}</span>
+                        <span className="text-accent font-semibold mr-1">{t.id}</span>
                         <span className="opacity-75">{Number(t.altDeg).toFixed(1)}°</span>
                       </button>
                     ))}
@@ -454,7 +456,7 @@ export default function EditorialShowcase({
                   className={`h-12 px-6 rounded-full text-xs font-semibold uppercase tracking-[0.12em] flex items-center gap-2 transition-all active:scale-95 ${
                     isCrimson
                       ? 'bg-red-600 text-black hover:bg-red-500'
-                      : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                      : 'bg-accent text-black hover:bg-accent-hover'
                   }`}
                 >
                   <Sliders className="w-4 h-4" />
@@ -468,9 +470,9 @@ export default function EditorialShowcase({
                     soundEngine.playClick();
                     onOpenSkyMap();
                   }}
-                  className="h-12 px-5 rounded-full border border-white/15 hover:border-white/35 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-semibold uppercase tracking-[0.12em] flex items-center gap-2 transition-all active:scale-95"
+                  className="h-12 px-5 rounded-full border border-line/15 hover:border-line/35 bg-surface/[0.03] hover:bg-surface/[0.07] text-xs font-semibold uppercase tracking-[0.12em] flex items-center gap-2 transition-all active:scale-95"
                 >
-                  <Compass className="w-4 h-4 text-[#38B2AC]" />
+                  <Compass className="w-4 h-4 text-secondary" />
                   <span>Live Sky Map</span>
                 </button>
 
@@ -481,9 +483,9 @@ export default function EditorialShowcase({
                     soundEngine.playClick();
                     onOpenPhoneCamera();
                   }}
-                  className="h-12 px-5 rounded-full border border-white/15 hover:border-white/35 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-semibold uppercase tracking-[0.12em] flex items-center gap-2 transition-all active:scale-95"
+                  className="h-12 px-5 rounded-full border border-line/15 hover:border-line/35 bg-surface/[0.03] hover:bg-surface/[0.07] text-xs font-semibold uppercase tracking-[0.12em] flex items-center gap-2 transition-all active:scale-95"
                 >
-                  <Camera className="w-4 h-4 text-[#E5A93C]" />
+                  <Camera className="w-4 h-4 text-accent" />
                   <span>Phone Camera</span>
                 </button>
               </div>
@@ -501,38 +503,38 @@ export default function EditorialShowcase({
                   });
                 }}
                 onMouseLeave={() => setMouseLens(null)}
-                className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden border border-white/[0.1] bg-black shadow-2xl cursor-pointer"
+                className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden border border-line/[0.1] bg-black shadow-2xl cursor-pointer"
                 title="Click to open interactive full-screen Sky Map"
               >
                 <canvas ref={heroCanvasRef} className="w-full h-full block" />
 
                 {mouseLens && (
                   <div
-                    className="pointer-events-none absolute w-24 h-24 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-white/[0.02]"
+                    className="pointer-events-none absolute w-24 h-24 -translate-x-1/2 -translate-y-1/2 rounded-full border border-line/25 bg-surface/[0.02]"
                     style={{ left: `${mouseLens.x}%`, top: `${mouseLens.y}%` }}
                   >
-                    <div className="absolute inset-x-0 top-1/2 h-px bg-white/20" />
-                    <div className="absolute inset-y-0 left-1/2 w-px bg-white/20" />
+                    <div className="absolute inset-x-0 top-1/2 h-px bg-surface/20" />
+                    <div className="absolute inset-y-0 left-1/2 w-px bg-surface/20" />
                   </div>
                 )}
 
                 <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md flex items-center gap-2.5">
+                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-line/10 backdrop-blur-md flex items-center gap-2.5">
                     <span className="label-micro opacity-60">LIVE EPHEMERIS DOME</span>
-                    <span className="font-instrument text-[11px] font-semibold text-[#38B2AC]">
+                    <span className="font-instrument text-[11px] font-semibold text-secondary">
                       {liveSkySummary.skyState}
                     </span>
                   </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
-                    SUN ALT <span className="text-[#E5A93C]">{liveSkySummary.sunAlt}°</span>
+                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-line/10 backdrop-blur-md font-instrument text-[11px]">
+                    SUN ALT <span className="text-accent">{liveSkySummary.sunAlt}°</span>
                   </div>
                 </div>
 
                 <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
+                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-line/10 backdrop-blur-md font-instrument text-[11px]">
                     {liveSkySummary.moon.phaseName.toUpperCase()} ({liveSkySummary.moon.illuminationPct}%)
                   </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-white/10 backdrop-blur-md font-instrument text-[11px]">
+                  <div className="px-3 py-1.5 rounded-lg bg-black/80 border border-line/10 backdrop-blur-md font-instrument text-[11px]">
                     TAP TO EXPLORE 130+ OBJECTS →
                   </div>
                 </div>
@@ -542,7 +544,7 @@ export default function EditorialShowcase({
         </section>
 
         {/* SECTION 2: MATHEMATICAL TRANSFER CURVES & PLAIN-ENGLISH EDITOR PREVIEW */}
-        <section id="math-lab" className="reveal-block max-w-7xl mx-auto px-5 sm:px-8 py-20 border-t border-white/[0.06]">
+        <section id="math-lab" className="reveal-block max-w-7xl mx-auto px-5 sm:px-8 py-20 border-t border-line/[0.06]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-6 space-y-5">
               <div className="label-micro opacity-55">NON-DESTRUCTIVE PHOTOMETRIC MATH</div>
@@ -558,8 +560,8 @@ export default function EditorialShowcase({
                   { title: 'Real Calibration Bank', desc: 'Master Dark thermal subtraction, Flat vignette division, and Bias pedestal removal.' },
                   { title: 'Undo / Redo + Auto-Fix', desc: 'Instant empirical histogram recipe plus non-destructive before/after comparison.' },
                 ].map((c) => (
-                  <div key={c.title} className="p-4 rounded-xl border border-white/[0.08] bg-white/[0.02] space-y-1">
-                    <div className="text-xs font-semibold text-[#E5A93C]">{c.title}</div>
+                  <div key={c.title} className="p-4 rounded-xl border border-line/[0.08] bg-surface/[0.02] space-y-1">
+                    <div className="text-xs font-semibold text-accent">{c.title}</div>
                     <p className="text-[11px] opacity-65 leading-relaxed">{c.desc}</p>
                   </div>
                 ))}
@@ -584,8 +586,8 @@ export default function EditorialShowcase({
                           activeCurveMode === m
                             ? isCrimson
                               ? 'bg-red-600 text-black border-red-500'
-                              : 'bg-[#E5A93C] text-black border-[#E5A93C]'
-                            : 'border-white/10 opacity-60 hover:opacity-100'
+                              : 'bg-accent text-black border-accent'
+                            : 'border-line/10 opacity-60 hover:opacity-100'
                         }`}
                       >
                         {m}
@@ -594,12 +596,12 @@ export default function EditorialShowcase({
                   </div>
                 </div>
 
-                <svg viewBox="0 0 300 150" className="w-full h-40 rounded-xl bg-black/75 border border-white/[0.06] overflow-visible">
-                  <line x1="0" y1="150" x2="300" y2="0" stroke="rgba(255,255,255,0.1)" strokeDasharray="4 4" />
+                <svg viewBox="0 0 300 150" className="w-full h-40 rounded-xl bg-black/75 border border-line/[0.06] overflow-visible">
+                  <line x1="0" y1="150" x2="300" y2="0" stroke="var(--svg-grid-major)" strokeDasharray="4 4" />
                   <path
                     d={buildCurvePath()}
                     fill="none"
-                    stroke={isCrimson ? '#ef4444' : '#E5A93C'}
+                    stroke="var(--svg-curve-rgb)"
                     strokeWidth="2.4"
                   />
                 </svg>
@@ -642,7 +644,7 @@ export default function EditorialShowcase({
         </section>
 
         {/* SECTION 3: REAL RUNTIME CAPABILITIES & CLOUD HARDWARE BRIDGE */}
-        <section id="cloud-host" className="reveal-block max-w-7xl mx-auto px-5 sm:px-8 py-20 border-t border-white/[0.06]">
+        <section id="cloud-host" className="reveal-block max-w-7xl mx-auto px-5 sm:px-8 py-20 border-t border-line/[0.06]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
             <div className="lg:col-span-5 space-y-4">
               <div className="label-micro opacity-55">CLOUD & OBSERVATORY HARDWARE MATRIX</div>
@@ -654,7 +656,7 @@ export default function EditorialShowcase({
               </p>
             </div>
 
-            <div className="lg:col-span-7 divide-y divide-white/[0.07] border-y border-white/[0.07]">
+            <div className="lg:col-span-7 divide-y divide-line/[0.07] border-y border-line/[0.07]">
               {[
                 {
                   icon: Camera,
@@ -691,7 +693,7 @@ export default function EditorialShowcase({
                 return (
                   <div key={row.label} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-3">
-                      <Icon className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+                      <Icon className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-accent'}`} />
                       <span className="label-micro opacity-60">{row.label}</span>
                     </div>
                     <span className="font-instrument text-xs opacity-90 text-right">{row.value}</span>
@@ -701,7 +703,7 @@ export default function EditorialShowcase({
             </div>
           </div>
 
-          <div className="mt-16 pt-12 border-t border-white/[0.06] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+          <div className="mt-16 pt-12 border-t border-line/[0.06] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div>
               <h3 className="font-serif-display text-2xl sm:text-3xl">Ready for real photons under clear skies?</h3>
               <p className="text-xs opacity-60 mt-1">
@@ -714,7 +716,7 @@ export default function EditorialShowcase({
                 type="button"
                 onClick={onOpenStudio}
                 className={`h-12 px-7 rounded-full text-xs font-semibold uppercase tracking-[0.12em] flex items-center gap-2 transition-all active:scale-95 ${
-                  isCrimson ? 'bg-red-600 text-black' : 'bg-[#F4F3EF] text-black hover:bg-white'
+                  isCrimson ? 'bg-red-600 text-black' : 'bg-ink text-black hover:bg-ink-strong'
                 }`}
               >
                 <Cloud className="w-4 h-4" />

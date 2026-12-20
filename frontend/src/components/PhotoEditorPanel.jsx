@@ -286,14 +286,14 @@ export default function PhotoEditorPanel({
       className={`fixed top-20 right-4 bottom-24 z-40 w-[92vw] max-w-sm rounded-2xl border shadow-2xl flex flex-col overflow-hidden spring-transition ${
         isCrimson
           ? 'bg-black/95 border-red-900/50 text-red-400'
-          : 'instrument-panel text-[#F4F3EF]'
+          : 'instrument-panel text-ink'
       }`}
     >
       {/* Header */}
-      <div className="px-4 py-3 border-b border-white/[0.08] space-y-2.5 flex-shrink-0">
+      <div className="px-4 py-3 border-b border-line/[0.08] space-y-2.5 flex-shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sliders className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+            <Sliders className={`w-4 h-4 ${isCrimson ? 'text-red-500' : 'text-accent'}`} />
             <div>
               <h2 className="text-xs font-semibold uppercase tracking-wider">Photo Editor</h2>
               <p className="font-instrument text-[10px] opacity-55">
@@ -312,7 +312,7 @@ export default function PhotoEditorPanel({
                 setOverrides({});
                 if (onUndo) onUndo();
               }}
-              className="p-1.5 rounded-lg hover:bg-white/10 opacity-75 disabled:opacity-25"
+              className="p-1.5 rounded-lg hover:bg-surface/10 opacity-75 disabled:opacity-25"
               title="Undo Last Edit"
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -326,7 +326,7 @@ export default function PhotoEditorPanel({
                 setOverrides({});
                 if (onRedo) onRedo();
               }}
-              className="p-1.5 rounded-lg hover:bg-white/10 opacity-75 disabled:opacity-25"
+              className="p-1.5 rounded-lg hover:bg-surface/10 opacity-75 disabled:opacity-25"
               title="Redo Edit"
             >
               <Redo2 className="w-3.5 h-3.5" />
@@ -340,7 +340,7 @@ export default function PhotoEditorPanel({
                 setOverrides({});
                 onUpdateSettings(DEFAULTS);
               }}
-              className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+              className="p-1.5 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
               title="Reset All Edits"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -352,7 +352,7 @@ export default function PhotoEditorPanel({
                 soundEngine.playClick();
                 onClose();
               }}
-              className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+              className="p-1.5 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
               title="Close Editor"
             >
               <X className="w-4 h-4" />
@@ -362,7 +362,7 @@ export default function PhotoEditorPanel({
 
         {/* Mode Switcher + Magic Auto-Fix + Before/After */}
         <div className="flex items-center gap-1.5">
-          <div className="flex flex-1 p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.08]">
+          <div className="flex flex-1 p-0.5 rounded-lg bg-surface/[0.04] border border-line/[0.08]">
             {[
               { id: 'simple', label: 'Simple' },
               { id: 'advanced', label: 'Advanced' },
@@ -376,7 +376,7 @@ export default function PhotoEditorPanel({
                   setEditorMode(tab.id);
                 }}
                 className={`flex-1 py-1 rounded-md text-[11px] font-medium transition-all ${
-                  editorMode === tab.id ? 'bg-[#F4F3EF] text-black' : 'opacity-65 hover:opacity-100'
+                  editorMode === tab.id ? 'bg-ink text-black' : 'opacity-65 hover:opacity-100'
                 }`}
               >
                 {tab.label}
@@ -392,7 +392,7 @@ export default function PhotoEditorPanel({
               setOverrides({});
               if (onAutoEnhance) onAutoEnhance();
             }}
-            className="h-8 px-3 rounded-lg bg-[#E5A93C] text-black font-semibold text-[11px] flex items-center gap-1 hover:bg-[#efc064]"
+            className="h-8 px-3 rounded-lg bg-accent text-black font-semibold text-[11px] flex items-center gap-1 hover:bg-accent-hover"
             title="Measure image stats and apply automatic balanced enhancements"
           >
             <Wand2 className="w-3.5 h-3.5" />
@@ -407,7 +407,7 @@ export default function PhotoEditorPanel({
               if (onToggleBeforeAfter) onToggleBeforeAfter();
             }}
             className={`h-8 px-2.5 rounded-lg border text-[11px] flex items-center gap-1 ${
-              beforeAfter ? 'bg-[#38B2AC] text-black border-[#38B2AC] font-semibold' : 'border-white/15 opacity-75'
+              beforeAfter ? 'bg-secondary text-black border-secondary font-semibold' : 'border-line/15 opacity-75'
             }`}
             title="Compare Raw Frame #1 vs Edited Master"
           >
@@ -424,14 +424,14 @@ export default function PhotoEditorPanel({
             <span className="label-micro opacity-60">LIVE LIGHT & COLOR HISTOGRAM</span>
             <span className="font-instrument text-[10px] opacity-50">64 BINS</span>
           </div>
-          <div className="rounded-xl bg-black/80 border border-white/[0.08] p-2">
+          <div className="rounded-xl bg-black/80 border border-line/[0.08] p-2">
             {binsR.length > 0 ? (
               <svg viewBox="0 0 260 68" className="w-full h-14 block">
-                <path d={renderHistPath(binsR)} fill="rgba(239,68,68,0.28)" stroke="#ef4444" strokeWidth="1" />
+                <path d={renderHistPath(binsR)} fill="var(--svg-hist-r-fill)" stroke="var(--svg-hist-r-stroke)" strokeWidth="1" />
                 {!isCrimson && (
                   <>
-                    <path d={renderHistPath(binsG)} fill="rgba(56,178,172,0.22)" stroke="#38B2AC" strokeWidth="1" />
-                    <path d={renderHistPath(binsB)} fill="rgba(96,165,250,0.22)" stroke="#60a5fa" strokeWidth="1" />
+                    <path d={renderHistPath(binsG)} fill="var(--svg-hist-g-fill)" stroke="var(--svg-hist-g-stroke)" strokeWidth="1" />
+                    <path d={renderHistPath(binsB)} fill="var(--svg-hist-b-fill)" stroke="var(--svg-hist-b-stroke)" strokeWidth="1" />
                   </>
                 )}
               </svg>
@@ -447,7 +447,7 @@ export default function PhotoEditorPanel({
         {editorMode === 'simple' && (
           <>
             {/* One-Tap Quick Looks */}
-            <div className="space-y-2 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-2 pt-2 border-t border-line/[0.07]">
               <span className="label-micro opacity-60 flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3" /> Quick Looks
               </span>
@@ -461,7 +461,7 @@ export default function PhotoEditorPanel({
                       soundEngine.playClick();
                       commitPatch(look.patch, true);
                     }}
-                    className="py-2 px-2.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-left text-[11px] font-medium"
+                    className="py-2 px-2.5 rounded-xl border border-line/10 bg-surface/[0.03] hover:bg-surface/[0.08] text-left text-[11px] font-medium"
                   >
                     {look.label}
                   </button>
@@ -470,7 +470,7 @@ export default function PhotoEditorPanel({
             </div>
 
             {/* Plain-Talking Sliders */}
-            <div className="space-y-4 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-4 pt-2 border-t border-line/[0.07]">
               {renderSlider(
                 'simple-brightness',
                 'Overall Brightness',
@@ -534,7 +534,7 @@ export default function PhotoEditorPanel({
             </div>
 
             {/* Clean-Up Toggles in Plain English */}
-            <div className="space-y-3 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-3 pt-2 border-t border-line/[0.07]">
               <button
                 id="toggle-clear-city-glow"
                 type="button"
@@ -542,13 +542,13 @@ export default function PhotoEditorPanel({
                   soundEngine.playClick();
                   commitPatch({ clearCityGlow: !localCfg.clearCityGlow }, true);
                 }}
-                className="w-full py-2 px-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between"
+                className="w-full py-2 px-3 rounded-xl border border-line/[0.08] bg-surface/[0.02] flex items-center justify-between"
               >
                 <div className="text-left">
                   <div className="text-[11px] font-medium">Remove City Light Glow</div>
                   <div className="text-[10px] opacity-50">Balances orange/gray streetlight haze across sky</div>
                 </div>
-                <span className="font-instrument text-[10px] text-[#38B2AC]">
+                <span className="font-instrument text-[10px] text-secondary">
                   {localCfg.clearCityGlow ? 'ON' : 'OFF'}
                 </span>
               </button>
@@ -560,13 +560,13 @@ export default function PhotoEditorPanel({
                   soundEngine.playClick();
                   commitPatch({ scnrGreen: !localCfg.scnrGreen }, true);
                 }}
-                className="w-full py-2 px-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between"
+                className="w-full py-2 px-3 rounded-xl border border-line/[0.08] bg-surface/[0.02] flex items-center justify-between"
               >
                 <div className="text-left">
                   <div className="text-[11px] font-medium">Fix Green Sky Cast</div>
                   <div className="text-[10px] opacity-50">Neutralizes green sensor tint cleanly</div>
                 </div>
-                <span className="font-instrument text-[10px] text-[#38B2AC]">
+                <span className="font-instrument text-[10px] text-secondary">
                   {localCfg.scnrGreen ? 'ON' : 'OFF'}
                 </span>
               </button>
@@ -604,7 +604,7 @@ export default function PhotoEditorPanel({
             </div>
 
             {/* Color & Framing */}
-            <div className="space-y-3.5 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-3.5 pt-2 border-t border-line/[0.07]">
               {renderSlider(
                 'simple-temp',
                 'Warmth (Cool Blue to Warm Amber)',
@@ -634,21 +634,21 @@ export default function PhotoEditorPanel({
                   <button
                     type="button"
                     onClick={() => commitPatch({ rotateQuarter: (Number(localCfg.rotateQuarter || 0) + 1) % 4 }, true)}
-                    className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] flex items-center gap-1 text-[11px]"
+                    className="px-2.5 py-1.5 rounded-lg border border-line/10 bg-surface/[0.03] flex items-center gap-1 text-[11px]"
                   >
                     <RotateCw className="w-3 h-3" /> 90°
                   </button>
                   <button
                     type="button"
                     onClick={() => commitPatch({ flipH: !localCfg.flipH }, true)}
-                    className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] flex items-center gap-1 text-[11px]"
+                    className="px-2.5 py-1.5 rounded-lg border border-line/10 bg-surface/[0.03] flex items-center gap-1 text-[11px]"
                   >
                     <FlipHorizontal2 className="w-3 h-3" /> Flip H
                   </button>
                   <button
                     type="button"
                     onClick={() => commitPatch({ flipV: !localCfg.flipV }, true)}
-                    className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] flex items-center gap-1 text-[11px]"
+                    className="px-2.5 py-1.5 rounded-lg border border-line/10 bg-surface/[0.03] flex items-center gap-1 text-[11px]"
                   >
                     <FlipVertical2 className="w-3 h-3" /> Flip V
                   </button>
@@ -657,7 +657,7 @@ export default function PhotoEditorPanel({
                       key={ratio}
                       type="button"
                       onClick={() => applyAspectCrop(ratio)}
-                      className="px-2 py-1 rounded-lg border border-white/10 font-instrument text-[10px] hover:bg-white/10"
+                      className="px-2 py-1 rounded-lg border border-line/10 font-instrument text-[10px] hover:bg-surface/10"
                     >
                       {ratio === 'full' ? 'ORIG' : ratio}
                     </button>
@@ -682,7 +682,7 @@ export default function PhotoEditorPanel({
         {editorMode === 'advanced' && (
           <>
             {/* Interactive Draggable Tone Curve Editor */}
-            <div className="space-y-2 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-2 pt-2 border-t border-line/[0.07]">
               <div className="flex items-center justify-between">
                 <span className="label-micro opacity-60">INTERACTIVE TONE CURVE</span>
                 <div className="flex gap-1 font-instrument text-[10px]">
@@ -698,8 +698,8 @@ export default function PhotoEditorPanel({
                       onClick={() => setCurveChannel(ch.id)}
                       className={`px-2 py-0.5 rounded border ${
                         curveChannel === ch.id
-                          ? 'bg-[#F4F3EF] text-black border-white font-semibold'
-                          : 'border-white/10 opacity-60'
+                          ? 'bg-ink text-black border-ink-strong font-semibold'
+                          : 'border-line/10 opacity-60'
                       }`}
                     >
                       {ch.label}
@@ -708,7 +708,7 @@ export default function PhotoEditorPanel({
                   <button
                     type="button"
                     onClick={() => commitPatch({ [activeCurveKey]: [[0, 0], [1, 1]] }, true)}
-                    className="px-1.5 py-0.5 rounded border border-white/10 opacity-60 hover:opacity-100"
+                    className="px-1.5 py-0.5 rounded border border-line/10 opacity-60 hover:opacity-100"
                     title="Reset active curve"
                   >
                     Flat
@@ -724,25 +724,25 @@ export default function PhotoEditorPanel({
                 onPointerMove={handleCurvePointerMove}
                 onPointerUp={() => setDragPtIdx(null)}
                 onPointerLeave={() => setDragPtIdx(null)}
-                className="w-full h-32 rounded-xl bg-black border border-white/10 cursor-crosshair select-none touch-none"
+                className="w-full h-32 rounded-xl bg-black border border-line/10 cursor-crosshair select-none touch-none"
               >
-                <line x1="0" y1="140" x2="200" y2="0" stroke="rgba(255,255,255,0.1)" strokeDasharray="3 3" />
-                <line x1="66" y1="0" x2="66" y2="140" stroke="rgba(255,255,255,0.05)" />
-                <line x1="133" y1="0" x2="133" y2="140" stroke="rgba(255,255,255,0.05)" />
-                <line x1="0" y1="46" x2="200" y2="46" stroke="rgba(255,255,255,0.05)" />
-                <line x1="0" y1="93" x2="200" y2="93" stroke="rgba(255,255,255,0.05)" />
+                <line x1="0" y1="140" x2="200" y2="0" stroke="var(--svg-grid-major)" strokeDasharray="3 3" />
+                <line x1="66" y1="0" x2="66" y2="140" stroke="var(--svg-grid-minor)" />
+                <line x1="133" y1="0" x2="133" y2="140" stroke="var(--svg-grid-minor)" />
+                <line x1="0" y1="46" x2="200" y2="46" stroke="var(--svg-grid-minor)" />
+                <line x1="0" y1="93" x2="200" y2="93" stroke="var(--svg-grid-minor)" />
 
                 <path
                   d={renderCurvePath()}
                   fill="none"
                   stroke={
                     curveChannel === 'r'
-                      ? '#ef4444'
+                      ? 'var(--svg-curve-r)'
                       : curveChannel === 'g'
-                        ? '#38B2AC'
+                        ? 'var(--svg-curve-g)'
                         : curveChannel === 'b'
-                          ? '#60a5fa'
-                          : '#E5A93C'
+                          ? 'var(--svg-curve-b)'
+                          : 'var(--svg-curve-rgb)'
                   }
                   strokeWidth="2"
                 />
@@ -752,7 +752,7 @@ export default function PhotoEditorPanel({
                     cx={px * 200}
                     cy={(1 - py) * 140}
                     r="4.5"
-                    fill="#F4F3EF"
+                    fill="var(--svg-knot-fill)"
                     stroke="#000000"
                     strokeWidth="1.5"
                     onDoubleClick={(e) => {
@@ -766,7 +766,7 @@ export default function PhotoEditorPanel({
             </div>
 
             {/* Stretch Function Selector (Arcsinh / MTF / GHS / Linear) */}
-            <div className="space-y-2.5 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-2.5 pt-2 border-t border-line/[0.07]">
               <div className="flex items-center justify-between">
                 <span className="label-micro opacity-60">DISPLAY TRANSFER FUNCTION</span>
                 <button
@@ -774,7 +774,7 @@ export default function PhotoEditorPanel({
                   type="button"
                   onClick={() => commitPatch({ revealDeepSky: !localCfg.revealDeepSky }, true)}
                   className={`px-2 py-0.5 rounded font-instrument text-[10px] border ${
-                    localCfg.revealDeepSky ? 'bg-[#E5A93C] text-black border-[#E5A93C]' : 'border-white/15 opacity-55'
+                    localCfg.revealDeepSky ? 'bg-accent text-black border-accent' : 'border-line/15 opacity-55'
                   }`}
                 >
                   {localCfg.revealDeepSky ? 'ON' : 'OFF'}
@@ -798,8 +798,8 @@ export default function PhotoEditorPanel({
                     }}
                     className={`py-1.5 rounded-lg font-instrument text-[10px] uppercase border ${
                       localCfg.stretchMode === m.id
-                        ? 'bg-[#F4F3EF] text-black border-white font-semibold'
-                        : 'border-white/10 bg-white/[0.02] opacity-65 hover:opacity-100'
+                        ? 'bg-ink text-black border-ink-strong font-semibold'
+                        : 'border-line/10 bg-surface/[0.02] opacity-65 hover:opacity-100'
                     }`}
                   >
                     {m.label}
@@ -822,7 +822,7 @@ export default function PhotoEditorPanel({
             </div>
 
             {/* Narrowband Palette & Color Calibration */}
-            <div className="space-y-3 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-3 pt-2 border-t border-line/[0.07]">
               <span className="label-micro opacity-60">EMISSION PALETTE & GAIN</span>
               <div className="grid grid-cols-4 gap-1">
                 {['natural', 'hoo', 'sho', 'foraxx'].map((pal) => (
@@ -831,7 +831,7 @@ export default function PhotoEditorPanel({
                     type="button"
                     onClick={() => commitPatch({ palette: pal }, true)}
                     className={`py-1 rounded-lg font-instrument text-[10px] uppercase border ${
-                      localCfg.palette === pal ? 'bg-[#38B2AC] text-black border-[#38B2AC] font-semibold' : 'border-white/10 opacity-65'
+                      localCfg.palette === pal ? 'bg-secondary text-black border-secondary font-semibold' : 'border-line/10 opacity-65'
                     }`}
                   >
                     {pal}
@@ -845,7 +845,7 @@ export default function PhotoEditorPanel({
             </div>
 
             {/* Wavelets, Deconvolution & Star Control */}
-            <div className="space-y-3 pt-2 border-t border-white/[0.07]">
+            <div className="space-y-3 pt-2 border-t border-line/[0.07]">
               <div className="flex items-center justify-between">
                 <span className="label-micro opacity-60 flex items-center gap-1.5">
                   <Cpu className="w-3 h-3" /> Star PSF RL Deconvolution
@@ -855,7 +855,7 @@ export default function PhotoEditorPanel({
                   type="button"
                   onClick={() => commitPatch({ deconvolveStars: !localCfg.deconvolveStars }, true)}
                   className={`px-2 py-0.5 rounded font-instrument text-[10px] border ${
-                    localCfg.deconvolveStars ? 'bg-[#E5A93C] text-black border-[#E5A93C]' : 'border-white/15 opacity-55'
+                    localCfg.deconvolveStars ? 'bg-accent text-black border-accent' : 'border-line/15 opacity-55'
                   }`}
                 >
                   {localCfg.deconvolveStars ? 'ON' : 'OFF'}
@@ -870,7 +870,7 @@ export default function PhotoEditorPanel({
                 id="toggle-chromatic-align"
                 type="button"
                 onClick={() => commitPatch({ chromaticAlign: !localCfg.chromaticAlign }, true)}
-                className="w-full py-2 px-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between text-xs hover:bg-white/[0.04]"
+                className="w-full py-2 px-3 rounded-xl border border-line/[0.08] bg-surface/[0.02] flex items-center justify-between text-xs hover:bg-surface/[0.04]"
               >
                 <span>Atmospheric Dispersion Align</span>
                 <span className="font-instrument text-[10px] opacity-75">

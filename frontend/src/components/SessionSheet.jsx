@@ -69,14 +69,14 @@ export default function SessionSheet({
         className={`relative z-10 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b shadow-2xl p-6 flex flex-col gap-5 ${
           isCrimson
             ? 'bg-black/95 border-red-900/50 text-red-400'
-            : 'instrument-panel text-[#F4F3EF]'
+            : 'instrument-panel text-ink'
         }`}
       >
         <div className="w-10 h-1 rounded-full mx-auto opacity-25 bg-current sm:hidden" />
 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-white/[0.06] text-[#E5A93C]'}`}>
+            <div className={`p-2 rounded-xl ${isCrimson ? 'bg-red-950/40 text-red-400' : 'bg-surface/[0.06] text-accent'}`}>
               <Camera className="w-5 h-5" />
             </div>
             <div>
@@ -87,15 +87,15 @@ export default function SessionSheet({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            className="p-2 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-3 rounded-xl border border-white/[0.08] bg-white/[0.02] flex items-center justify-between text-xs">
+        <div className="p-3 rounded-xl border border-line/[0.08] bg-surface/[0.02] flex items-center justify-between text-xs">
           <div className="flex items-center gap-2.5">
-            <CheckCircle2 className={`w-4 h-4 ${isCrimson ? 'text-red-400' : 'text-[#38B2AC]'}`} />
+            <CheckCircle2 className={`w-4 h-4 ${isCrimson ? 'text-red-400' : 'text-secondary'}`} />
             <div>
               <span className="font-medium">Direct RAM Tethering Engine Armed</span>
               <span className="opacity-55 block font-instrument text-[10px]">
@@ -122,10 +122,10 @@ export default function SessionSheet({
                   key={p.id}
                   type="button"
                   onClick={() => applyGoalPreset(p.id)}
-                  className="p-2.5 rounded-xl border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-left flex flex-col gap-0.5 transition-all active:scale-95"
+                  className="p-2.5 rounded-xl border border-line/[0.08] bg-surface/[0.02] hover:bg-surface/[0.06] text-left flex flex-col gap-0.5 transition-all active:scale-95"
                 >
                   <span className="font-medium text-xs flex items-center gap-1.5">
-                    <Icon className={`w-3 h-3 ${isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}`} />
+                    <Icon className={`w-3 h-3 ${isCrimson ? 'text-red-400' : 'text-accent'}`} />
                     {p.label}
                   </span>
                   <span className="font-instrument text-[10px] opacity-55">{p.sub}</span>
@@ -157,8 +157,8 @@ export default function SessionSheet({
                   !bulbMode && exposureSeconds === sec
                     ? isCrimson
                       ? 'bg-red-600 text-black border-red-500 font-semibold'
-                      : 'bg-[#E5A93C] text-black border-[#E5A93C] font-semibold'
-                    : 'bg-white/[0.02] border-white/[0.08] opacity-75 hover:opacity-100'
+                      : 'bg-accent text-black border-accent font-semibold'
+                    : 'bg-surface/[0.02] border-line/[0.08] opacity-75 hover:opacity-100'
                 }`}
               >
                 {sec}s
@@ -174,8 +174,8 @@ export default function SessionSheet({
                 bulbMode
                   ? isCrimson
                     ? 'bg-red-600 text-black border-red-500 font-semibold'
-                    : 'bg-[#E5A93C] text-black border-[#E5A93C] font-semibold'
-                  : 'bg-white/[0.02] border-white/[0.08] opacity-75 hover:opacity-100'
+                    : 'bg-accent text-black border-accent font-semibold'
+                  : 'bg-surface/[0.02] border-line/[0.08] opacity-75 hover:opacity-100'
               }`}
             >
               BULB
@@ -203,8 +203,8 @@ export default function SessionSheet({
                   iso === opt
                     ? isCrimson
                       ? 'bg-red-600 text-black border-red-500 font-semibold'
-                      : 'bg-[#F4F3EF] text-black border-white font-semibold'
-                    : 'bg-white/[0.02] border-white/[0.08] opacity-75 hover:opacity-100'
+                      : 'bg-ink text-black border-ink-strong font-semibold'
+                    : 'bg-surface/[0.02] border-line/[0.08] opacity-75 hover:opacity-100'
                 }`}
               >
                 {opt}
@@ -257,7 +257,7 @@ export default function SessionSheet({
                 onStopSequence();
                 onClose();
               }}
-              className="w-full h-12 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase bg-[#D93829] text-white hover:bg-[#e84838] active:scale-98"
+              className="w-full h-12 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase bg-danger text-danger-ink hover:bg-danger-hover active:scale-98"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>Abort Active Run</span>
@@ -273,7 +273,7 @@ export default function SessionSheet({
               className={`w-full h-12 rounded-full flex items-center justify-center gap-2 font-semibold text-xs tracking-[0.12em] uppercase active:scale-98 ${
                 isCrimson
                   ? 'bg-red-600 text-black hover:bg-red-500'
-                  : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                  : 'bg-accent text-black hover:bg-accent-hover'
               }`}
             >
               <Play className="w-3.5 h-3.5 fill-current" />

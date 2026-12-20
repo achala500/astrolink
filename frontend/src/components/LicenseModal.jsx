@@ -81,12 +81,12 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
       <div
         className={`relative w-full max-w-md rounded-2xl p-6 border shadow-2xl space-y-5 ${
-          isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-[#F4F3EF]'
+          isCrimson ? 'bg-black border-red-900/60 text-red-400' : 'instrument-panel text-ink'
         }`}
       >
-        <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+        <div className="flex items-center justify-between pb-3 border-b border-line/[0.08]">
           <div className="flex items-center gap-2.5">
-            <KeyRound className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-[#E5A93C]'}`} />
+            <KeyRound className={`w-5 h-5 ${isCrimson ? 'text-red-500' : 'text-accent'}`} />
             <div>
               <h2 className="text-sm font-semibold tracking-tight">Ed25519 Offline License</h2>
               <p className="font-instrument text-[10px] opacity-55">100% Asymmetric Verification · Zero Network Pings</p>
@@ -99,13 +99,13 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
               soundEngine.playClick();
               onClose();
             }}
-            className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100"
+            className="p-1.5 rounded-lg hover:bg-surface/10 opacity-65 hover:opacity-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 rounded-xl border border-white/[0.08] bg-white/[0.02] space-y-1.5">
+        <div className="p-4 rounded-xl border border-line/[0.08] bg-surface/[0.02] space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="label-micro opacity-60">ACTIVE TIER</span>
             <span
@@ -113,8 +113,8 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
                 isUnlimited
                   ? isCrimson
                     ? 'bg-red-600 text-black'
-                    : 'bg-[#38B2AC]/20 text-[#38B2AC]'
-                  : 'bg-[#E5A93C]/20 text-[#E5A93C]'
+                    : 'bg-secondary/20 text-secondary'
+                  : 'bg-accent/20 text-accent'
               }`}
             >
               {isUnlimited ? 'UNLIMITED PRO' : `TRIAL (${licenseStatus?.maxFrames ?? 10} FRAMES)`}
@@ -125,15 +125,15 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
 
         {isUnlimited ? (
           <div className="space-y-3">
-            <div className="p-3 rounded-xl bg-[#38B2AC]/10 border border-[#38B2AC]/30 flex items-center gap-2 text-xs">
-              <CheckCircle2 className="w-4 h-4 text-[#38B2AC]" />
+            <div className="p-3 rounded-xl bg-secondary/10 border border-secondary/30 flex items-center gap-2 text-xs">
+              <CheckCircle2 className="w-4 h-4 text-secondary" />
               <span>Unlimited session stacking unlocked offline.</span>
             </div>
             <button
               type="button"
               onClick={handleDeactivate}
               disabled={busy}
-              className="w-full h-10 rounded-xl border border-white/15 hover:bg-white/5 text-xs font-medium"
+              className="w-full h-10 rounded-xl border border-line/15 hover:bg-surface/5 text-xs font-medium"
             >
               Revert to Community Trial
             </button>
@@ -146,9 +146,9 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
               placeholder="Paste base64 Ed25519 AstroLink license key..."
-              className="w-full p-3 rounded-xl bg-black/80 border border-white/15 font-instrument text-[11px] outline-none focus:border-[#E5A93C]/60 resize-none"
+              className="w-full p-3 rounded-xl bg-black/80 border border-line/15 font-instrument text-[11px] outline-none focus:border-accent/60 resize-none"
             />
-            {errorMsg && <p className="text-xs text-[#D93829] font-instrument">{errorMsg}</p>}
+            {errorMsg && <p className="text-xs text-danger font-instrument">{errorMsg}</p>}
 
             <div className="flex gap-2">
               <button
@@ -157,7 +157,7 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
                 disabled={busy || !keyInput.trim()}
                 onClick={() => activateKey(keyInput)}
                 className={`flex-1 h-10 rounded-xl text-xs font-semibold uppercase tracking-wider disabled:opacity-40 ${
-                  isCrimson ? 'bg-red-600 text-black' : 'bg-[#E5A93C] text-black hover:bg-[#efc064]'
+                  isCrimson ? 'bg-red-600 text-black' : 'bg-accent text-black hover:bg-accent-hover'
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5 inline mr-1.5" />
@@ -170,7 +170,7 @@ export default function LicenseModal({ isOpen, onClose, isCrimson, backendUrl, o
                 onClick={() => {
                   setKeyInput(EXAMPLE_LIFETIME_KEY);
                 }}
-                className="px-3 h-10 rounded-xl border border-white/15 hover:bg-white/5 text-xs flex items-center gap-1"
+                className="px-3 h-10 rounded-xl border border-line/15 hover:bg-surface/5 text-xs flex items-center gap-1"
                 title="Paste Demo Key Format"
               >
                 <Sparkles className="w-3.5 h-3.5" />
