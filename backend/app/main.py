@@ -28,12 +28,13 @@ import secrets
 import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import cv2
 import numpy as np
@@ -89,6 +90,14 @@ from backend.app.pipeline.neural import (
 from backend.app.pipeline.satellites import detect_satellite_streaks
 from backend.app.pipeline.stacker import WelfordStacker
 from backend.app.pipeline.stretch import auto_stretch
+from backend.app.storage import (
+    atomic_write_bytes,
+    atomic_write_json,
+    get_storage_root,
+    safe_resolve,
+    sanitize_filename,
+    sanitize_target_name,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("astrolink.server")
@@ -319,12 +328,28 @@ def _encode_webp_rgb(img_rgb_u8: np.ndarray, quality: int = 88) -> Tuple[Optiona
 
 
 class AstrophotographySession:
-    """Encapsulates active field stacking session, neural grading, quality gates, and telemetry."""
+    """Encapsulates active field stacking session, neural grading, quality gates, persistence, and telemetry."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        storage_root: Optional[Union[str, Path]] = None,
+        autosave_enabled: Optional[bool] = None,
+        checkpoint_interval: int = 5,
+    ) -> None:
         self._lock = threading.RLock()
+        self.storage_root: Path = get_storage_root(storage_root)
+        env_autosave = os.environ.get("ASTROLINK_AUTOSAVE_ENABLED", "true").strip().lower()
+        self.autosave_enabled: bool = (
+            env_autosave not in ("0", "false", "no", "off")
+            if autosave_enabled is None
+            else bool(autosave_enabled)
+        )
+        self.checkpoint_interval: int = max(1, int(checkpoint_interval))
+        self.session_dir: Optional[Path] = None
+        self.last_checkpoint_info: Optional[Dict[str, Any]] = None
+
         self.stacker = WelfordStacker(sigma_clip=2.5, min_samples_for_clip=3)
-        self.calibration = CalibrationBank()
+        self.calibration = CalibrationBank(storage_dir=self.storage_root / "calibration")
         self.fwhm_tracker = RollingFWHMTracker(maxlen=5, blur_threshold_ratio=0.25)
         self.ref_frame: Optional[np.ndarray] = None
         self.ref_anchor: Optional[ReferenceAnchor] = None
@@ -360,6 +385,15 @@ class AstrophotographySession:
         self.render_settings: Dict[str, Any] = dict(DEFAULT_RENDER_SETTINGS)
         self.subframe_ledger: List[Dict[str, Any]] = []
 
+    def configure_storage_root(self, storage_root: Union[str, Path], reload_calibration: bool = True) -> Path:
+        """Reconfigures the local storage root directory for sessions and calibration masters."""
+        with self._lock:
+            self.storage_root = get_storage_root(storage_root)
+            self.session_dir = None
+            self.last_checkpoint_info = None
+            self.calibration.set_storage_dir(self.storage_root / "calibration", reload=reload_calibration)
+            return self.storage_root
+
     def reset(self) -> None:
         """Resets the live stacker and telemetry while preserving user render settings and calibration bank."""
         with self._lock:
@@ -384,6 +418,319 @@ class AstrophotographySession:
             self.last_processed_linear = None
             self.last_frame_name = None
             self.subframe_ledger = []
+            self.session_dir = None
+
+    def _ensure_session_dir(self) -> Path:
+        """Creates and caches a target-named session directory inside storage_root."""
+        if self.session_dir is not None:
+            self.session_dir.mkdir(parents=True, exist_ok=True)
+            return self.session_dir
+        target_slug = sanitize_target_name(self.session_metadata.get("objectName"), fallback="unnamed_target")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        folder_name = f"{target_slug}_{stamp}"
+        resolved = safe_resolve(self.storage_root, "sessions", folder_name)
+        resolved.mkdir(parents=True, exist_ok=True)
+        self.session_dir = resolved
+        return resolved
+
+    def _build_master_fits_hdu(self, linear_img: np.ndarray) -> Any:
+        """Builds a 32-bit float FITS PrimaryHDU with scientific observing metadata headers."""
+        from astropy.io import fits
+
+        stack_count = self.stacker.total_frames_processed
+        meta = self.session_metadata
+        # FITS scientific orientation: flip back vertically and store (C, H, W) float32
+        flipped = np.flipud(linear_img).astype(np.float32, copy=False)
+        fits_data = np.transpose(flipped, (2, 0, 1)) if flipped.ndim == 3 else flipped
+        hdu = fits.PrimaryHDU(fits_data)
+        hdu.header["STACKCNT"] = (stack_count, "Stacked sub-exposures")
+        hdu.header["EXPTIME"] = (round(self.total_exp_seconds, 2), "Total integration (s)")
+        hdu.header["FWHM"] = (round(self.last_fwhm, 3), "Median stellar FWHM (px)")
+        hdu.header["NEURAL"] = (neural_engine.provider_name, "AstroNet accelerator")
+        hdu.header["DATE-OBS"] = (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "UTC export time")
+        if meta.get("objectName"):
+            hdu.header["OBJECT"] = (str(meta["objectName"])[:68], "Target designation")
+        if meta.get("raHours") is not None:
+            hdu.header["RA"] = (round(float(meta["raHours"]) * 15.0, 5), "Target RA (deg)")
+        if meta.get("decDeg") is not None:
+            hdu.header["DEC"] = (round(float(meta["decDeg"]), 5), "Target Dec (deg)")
+        if meta.get("focalLengthMm"):
+            hdu.header["FOCALLEN"] = (round(float(meta["focalLengthMm"]), 1), "Optics focal length (mm)")
+        if meta.get("siteLat") is not None:
+            hdu.header["SITELAT"] = (round(float(meta["siteLat"]), 5), "Site latitude (deg)")
+        if meta.get("siteLon") is not None:
+            hdu.header["SITELONG"] = (round(float(meta["siteLon"]), 5), "Site longitude (deg)")
+        return hdu
+
+    def _write_master_fits_atomic(self, target_path: Path, linear_img: np.ndarray) -> Path:
+        """Atomically writes a 32-bit FITS master file to disk without leaving partial writes."""
+        hdu = self._build_master_fits_hdu(linear_img)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=str(target_path.parent),
+                prefix=f".{target_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                hdu.writeto(tmp_file, overwrite=True)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            os.replace(str(tmp_path), str(target_path))
+            tmp_path = None
+            return target_path
+        finally:
+            if tmp_path is not None and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError as exc:
+                    logger.debug("Failed to clean up temporary FITS %s: %s", tmp_path, exc)
+
+    def _save_accepted_subframe(self, image_bytes: Any, filename: str, frame_index: int) -> Optional[Path]:
+        """Persists an accepted raw subframe into the target-named session subframes directory."""
+        try:
+            session_dir = self._ensure_session_dir()
+            safe_name = sanitize_filename(filename, fallback="subframe.bin")
+            if isinstance(image_bytes, (bytes, bytearray)):
+                raw_payload = bytes(image_bytes)
+                out_name = f"{frame_index:04d}_{safe_name}"
+            elif isinstance(image_bytes, np.ndarray):
+                import tifffile
+
+                arr = image_bytes.astype(np.float32, copy=False)
+                if arr.max() > 1.0:
+                    arr = np.clip(arr / 255.0, 0.0, 1.0)
+                buf = io.BytesIO()
+                tifffile.imwrite(buf, np.clip(arr * 65535.0, 0, 65535).astype(np.uint16), compression=None)
+                raw_payload = buf.getvalue()
+                stem = Path(safe_name).stem or "subframe"
+                out_name = f"{frame_index:04d}_{stem}.tiff"
+            else:
+                return None
+
+            target = safe_resolve(session_dir, "subframes", out_name)
+            return atomic_write_bytes(target, raw_payload)
+        except Exception as exc:
+            logger.warning("Auto-save raw subframe failed for %s: %s", filename, exc)
+            return None
+
+    def save_checkpoint(self, force: bool = False) -> Optional[Dict[str, Any]]:
+        """Writes an atomic Welford checkpoint, target-named 32-bit FITS master, and metadata index."""
+        with self._lock:
+            if self.stacker.mean is None or self.stacker.total_frames_processed <= 0:
+                return None
+            if not force and not self.autosave_enabled:
+                return None
+
+            session_dir = self._ensure_session_dir()
+            target_slug = sanitize_target_name(self.session_metadata.get("objectName"), fallback="unnamed_target")
+            stacker_path = safe_resolve(session_dir, "checkpoint.npz")
+            fits_name = f"{target_slug}_master_32bit.fits"
+            fits_path = safe_resolve(session_dir, fits_name)
+            meta_path = safe_resolve(session_dir, "checkpoint_meta.json")
+            latest_index_path = safe_resolve(self.storage_root, "latest_checkpoint.json")
+
+            # Write directly from self.stacker.mean without duplicating full-res arrays
+            self.stacker.save_checkpoint(stacker_path)
+            self._write_master_fits_atomic(fits_path, self.stacker.mean)
+
+            saved_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rel_session_dir = str(session_dir.relative_to(self.storage_root))
+            rel_stacker_file = str(stacker_path.relative_to(self.storage_root))
+            rel_fits_file = str(fits_path.relative_to(self.storage_root))
+
+            checkpoint_meta: Dict[str, Any] = {
+                "savedAt": saved_at,
+                "targetName": self.session_metadata.get("objectName") or target_slug,
+                "targetSlug": target_slug,
+                "sessionDir": rel_session_dir,
+                "stackerFile": rel_stacker_file,
+                "masterFitsFile": rel_fits_file,
+                "masterFitsName": fits_name,
+                "stackCount": self.stacker.total_frames_processed,
+                "totalExp": round(self.total_exp_seconds, 2),
+                "lastFwhm": self.last_fwhm,
+                "lastQualityScore": self.last_quality_score,
+                "rejectedFrames": self.rejected_frames,
+                "lastClippedPixels": self.last_clipped_pixels,
+                "baselineFwhm": self.baseline_fwhm,
+                "baselineSigma": self.baseline_sigma,
+                "lastZoneFwhm": self.last_zone_fwhm,
+                "lastFrameName": self.last_frame_name,
+                "sessionMetadata": dict(self.session_metadata),
+                "renderSettings": dict(self.render_settings),
+                "subframeLedger": list(self.subframe_ledger[-200:]),
+            }
+
+            atomic_write_json(meta_path, checkpoint_meta)
+            atomic_write_json(latest_index_path, checkpoint_meta)
+
+            summary = {
+                "savedAt": saved_at,
+                "targetName": checkpoint_meta["targetName"],
+                "stackCount": checkpoint_meta["stackCount"],
+                "totalExp": checkpoint_meta["totalExp"],
+                "masterFitsName": fits_name,
+                "sessionDir": rel_session_dir,
+            }
+            self.last_checkpoint_info = summary
+            logger.info(
+                "Saved session checkpoint (%d frames, %.1fs) to %s",
+                checkpoint_meta["stackCount"],
+                checkpoint_meta["totalExp"],
+                session_dir,
+            )
+            return summary
+
+    def get_latest_checkpoint_info(self) -> Optional[Dict[str, Any]]:
+        """Reads and validates the latest saved checkpoint metadata from storage_root."""
+        try:
+            latest_index_path = safe_resolve(self.storage_root, "latest_checkpoint.json")
+            if not latest_index_path.is_file():
+                return None
+            payload = json.loads(latest_index_path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return None
+            stacker_rel = payload.get("stackerFile")
+            if not stacker_rel:
+                return None
+            stacker_path = safe_resolve(self.storage_root, str(stacker_rel))
+            if not stacker_path.is_file():
+                return None
+            return {
+                "savedAt": payload.get("savedAt"),
+                "targetName": payload.get("targetName") or "unnamed_target",
+                "stackCount": int(payload.get("stackCount", 0)),
+                "totalExp": float(payload.get("totalExp", 0.0)),
+                "masterFitsName": payload.get("masterFitsName"),
+                "sessionDir": payload.get("sessionDir"),
+                "subframeCount": len(payload.get("subframeLedger") or []),
+            }
+        except Exception as exc:
+            logger.warning("Could not read latest checkpoint metadata: %s", exc)
+            return None
+
+    def get_autosave_status(self) -> Dict[str, Any]:
+        """Returns auto-save configuration and latest checkpoint availability."""
+        with self._lock:
+            latest = self.get_latest_checkpoint_info()
+            return {
+                "enabled": self.autosave_enabled,
+                "checkpointInterval": self.checkpoint_interval,
+                "storageRoot": str(self.storage_root),
+                "lastCheckpoint": self.last_checkpoint_info or latest,
+                "hasResumableCheckpoint": latest is not None,
+                "resumableCheckpoint": latest,
+            }
+
+    def update_autosave_settings(
+        self,
+        enabled: Optional[bool] = None,
+        checkpoint_interval: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Updates auto-save toggle and checkpoint interval."""
+        with self._lock:
+            if enabled is not None:
+                self.autosave_enabled = bool(enabled)
+            if checkpoint_interval is not None:
+                interval = int(checkpoint_interval)
+                if interval < 1 or interval > 100:
+                    raise ValueError("checkpointInterval must be between 1 and 100.")
+                self.checkpoint_interval = interval
+            return self.get_autosave_status()
+
+    def resume_latest_checkpoint(self) -> Dict[str, Any]:
+        """Restores WelfordStacker buffers, metadata, ledger, and alignment anchor from the latest checkpoint."""
+        with self._lock:
+            latest_index_path = safe_resolve(self.storage_root, "latest_checkpoint.json")
+            if not latest_index_path.is_file():
+                raise FileNotFoundError("No saved checkpoint found to resume.")
+
+            meta = json.loads(latest_index_path.read_text(encoding="utf-8"))
+            stacker_rel = str(meta.get("stackerFile") or "")
+            session_rel = str(meta.get("sessionDir") or "")
+            if not stacker_rel:
+                raise ValueError("Checkpoint metadata is missing stackerFile.")
+
+            stacker_path = safe_resolve(self.storage_root, stacker_rel)
+            if not stacker_path.is_file():
+                raise FileNotFoundError(f"Checkpoint stacker file not found: {stacker_path}")
+
+            self.stacker.load_checkpoint(stacker_path)
+            if self.stacker.mean is None:
+                raise RuntimeError("Restored checkpoint contains no master stack buffer.")
+
+            self.total_exp_seconds = float(meta.get("totalExp", 0.0))
+            self.last_fwhm = float(meta.get("lastFwhm", 0.0))
+            self.last_quality_score = float(meta.get("lastQualityScore", 0.0))
+            self.rejected_frames = int(meta.get("rejectedFrames", 0))
+            self.last_clipped_pixels = int(meta.get("lastClippedPixels", 0))
+            self.baseline_fwhm = meta.get("baselineFwhm")
+            self.baseline_sigma = meta.get("baselineSigma")
+            zone_fwhm = meta.get("lastZoneFwhm")
+            if isinstance(zone_fwhm, list) and len(zone_fwhm) == 3:
+                self.last_zone_fwhm = zone_fwhm
+            self.last_frame_name = meta.get("lastFrameName")
+
+            saved_meta = meta.get("sessionMetadata")
+            if isinstance(saved_meta, dict):
+                self.set_metadata(saved_meta)
+
+            saved_render = meta.get("renderSettings")
+            if isinstance(saved_render, dict):
+                for key in DEFAULT_RENDER_SETTINGS:
+                    if key in saved_render and saved_render[key] is not None:
+                        self.render_settings[key] = saved_render[key]
+
+            saved_ledger = meta.get("subframeLedger")
+            if isinstance(saved_ledger, list):
+                self.subframe_ledger = list(saved_ledger[-200:])
+
+            if session_rel:
+                self.session_dir = safe_resolve(self.storage_root, session_rel)
+
+            # Rebuild alignment reference anchor directly from the restored master stack
+            restored = self.stacker.mean
+            if restored.ndim == 3 and restored.shape[2] >= 3:
+                gray = (
+                    0.2126 * restored[:, :, 0]
+                    + 0.7152 * restored[:, :, 1]
+                    + 0.0722 * restored[:, :, 2]
+                ).astype(np.float32)
+            elif restored.ndim == 3:
+                gray = restored[:, :, 0].astype(np.float32)
+            else:
+                gray = restored.astype(np.float32)
+
+            self.ref_frame = gray
+            self.ref_raw_rgb = restored.astype(np.float32, copy=True)
+            self.ref_anchor = build_reference_anchor(gray)
+            self.fwhm_tracker = RollingFWHMTracker(maxlen=5, blur_threshold_ratio=0.25)
+            if self.last_fwhm > 0:
+                self.fwhm_tracker.add_measurement(self.last_fwhm)
+
+            self.last_checkpoint_info = {
+                "savedAt": meta.get("savedAt"),
+                "targetName": meta.get("targetName") or "unnamed_target",
+                "stackCount": self.stacker.total_frames_processed,
+                "totalExp": round(self.total_exp_seconds, 2),
+                "masterFitsName": meta.get("masterFitsName"),
+                "sessionDir": session_rel,
+            }
+            self.last_alert_message = (
+                f"Resumed checkpoint ({self.stacker.total_frames_processed} frames, "
+                f"{self.total_exp_seconds:.1f}s) for {self.last_checkpoint_info['targetName']}."
+            )
+
+            rendered = self.render_master_preview()
+            return {
+                "checkpoint": self.last_checkpoint_info,
+                "preview": rendered["preview"],
+                "telemetry": rendered["telemetry"],
+            }
 
     def set_metadata(self, patch: Dict[str, Any]) -> Dict[str, Any]:
         """Updates session observing metadata (target, optics, site coordinates)."""
@@ -414,6 +761,7 @@ class AstrophotographySession:
             "histogram": self.last_histogram,
             "renderSettings": dict(self.render_settings),
             "calibration": cal_status,
+            "autosave": self.get_autosave_status(),
             "sessionMetadata": dict(self.session_metadata),
             "mount": dict(self.active_mount) if self.active_mount else None,
             "pairing": pairing_manager.get_status(),
@@ -578,8 +926,9 @@ class AstrophotographySession:
             else:
                 frame = load_universal_frame(image_bytes)
 
-            # Apply loaded Master Dark / Flat / Bias calibration if shapes match
+            # Apply loaded Master Dark / Flat / Bias calibration if shapes match (with mismatch warnings)
             frame = self.calibration.calibrate_light(frame)
+            cal_warnings = self.calibration.get_light_warnings()
 
             # Linear luminance grayscale for star gates, streaks, and alignment
             if frame.ndim == 3 and frame.shape[2] >= 3:
@@ -622,7 +971,12 @@ class AstrophotographySession:
             is_blur, _, blur_msg = self.fwhm_tracker.add_measurement(current_fwhm)
             self.last_fwhm = round(current_fwhm, 2)
             self.last_zone_fwhm = fwhm_details.get("zone_grid_3x3", self.last_zone_fwhm)
-            self.last_alert_message = blur_msg if is_blur else None
+            if is_blur:
+                self.last_alert_message = blur_msg
+            elif cal_warnings:
+                self.last_alert_message = cal_warnings[0]["message"]
+            else:
+                self.last_alert_message = None
 
             # 4. Satellite Streak Detection
             streak_mask = detect_satellite_streaks(gray, min_line_length=150, dilation_px=5)
@@ -717,6 +1071,19 @@ class AstrophotographySession:
                 "satellitePixels": sat_pixels,
                 "computeMs": total_ms,
             })
+
+            # Auto-save accepted raw subframe and periodic Welford/FITS checkpoints
+            if self.autosave_enabled:
+                self._save_accepted_subframe(
+                    image_bytes,
+                    filename=filename,
+                    frame_index=self.stacker.total_frames_processed,
+                )
+                if self.stacker.total_frames_processed % self.checkpoint_interval == 0:
+                    try:
+                        self.save_checkpoint()
+                    except Exception as cp_err:
+                        logger.warning("Periodic checkpoint save failed: %s", cp_err)
 
             return {
                 "accepted": True,
@@ -851,6 +1218,12 @@ async def lifespan(app: FastAPI):
         logger.info("Hardware tether triggered frame ingestion: %s", frame.filename)
         _on_intervalometer_frame_captured(frame.data, frame.filename, 30.0)
 
+    # Reload persistent calibration masters from disk on startup
+    try:
+        session.calibration.load_from_disk()
+    except Exception as exc:
+        logger.warning("Could not reload calibration masters on startup: %s", exc)
+
     tether_daemon = GPhotoTetherDaemon(on_frame_callback=on_tether_frame, simulate=False)
     tether_daemon.start()
 
@@ -858,6 +1231,11 @@ async def lifespan(app: FastAPI):
 
     intervalometer.stop_sequence()
     tether_daemon.stop()
+    if session.autosave_enabled and session.stacker.total_frames_processed > 0:
+        try:
+            session.save_checkpoint(force=True)
+        except Exception as exc:
+            logger.warning("Failed to save shutdown checkpoint: %s", exc)
     main_event_loop = None
 
     if zeroconf_instance and service_info:
@@ -1054,16 +1432,116 @@ async def upload_calibration_frame(
         data = await file.read()
         arr = load_universal_frame(data)
         cal_status = session.calibration.add_frame(frame_type, arr)
+        accepted = cal_status.get("accepted", True)
+        warning = cal_status.get("warning")
+        if not accepted and warning:
+            session.last_alert_message = warning.get("message")
         telemetry = session.build_telemetry_dict()
         await ws_manager.broadcast_json({
             "type": "telemetry",
             **telemetry,
             "preview": session.last_preview_webp_b64,
         })
+        if not accepted:
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT,
+                content={
+                    "status": "mismatch_rejected",
+                    "warning": warning,
+                    "calibration": cal_status,
+                    "telemetry": telemetry,
+                },
+            )
         return {"status": "accepted", "calibration": cal_status, "telemetry": telemetry}
     except Exception as e:
         logger.error("Calibration upload failed: %s", e, exc_info=True)
         raise HTTPException(status_code=400, detail=f"Calibration upload failed: {str(e)}")
+
+
+@app.get("/api/autosave/status")
+async def get_autosave_status():
+    """Returns auto-save settings, storage root, and latest checkpoint status."""
+    return session.get_autosave_status()
+
+
+@app.post("/api/autosave/settings")
+async def update_autosave_settings(payload: Dict[str, Any]):
+    """Toggles auto-save and/or updates the periodic checkpoint frame interval."""
+    enabled = payload.get("enabled") if "enabled" in payload else None
+    interval = payload.get("checkpointInterval") if "checkpointInterval" in payload else None
+    try:
+        autosave_status = session.update_autosave_settings(
+            enabled=enabled,
+            checkpoint_interval=interval,
+        )
+        telemetry = session.build_telemetry_dict()
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **telemetry,
+            "preview": session.last_preview_webp_b64,
+        })
+        return {"status": "updated", "autosave": autosave_status, "telemetry": telemetry}
+    except (ValueError, TypeError) as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.get("/api/checkpoints/latest")
+async def get_latest_checkpoint():
+    """Inspects the latest saved session checkpoint on disk."""
+    latest = session.get_latest_checkpoint_info()
+    return {
+        "available": latest is not None,
+        "checkpoint": latest,
+        "autosave": session.get_autosave_status(),
+    }
+
+
+@app.post("/api/checkpoints/save")
+async def save_checkpoint_now():
+    """Manually triggers an immediate atomic Welford + FITS checkpoint write."""
+    if session.stacker.mean is None or session.stacker.total_frames_processed == 0:
+        raise HTTPException(status_code=400, detail="No stacked frames available to checkpoint.")
+    try:
+        summary = session.save_checkpoint(force=True)
+        telemetry = session.build_telemetry_dict()
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **telemetry,
+            "preview": session.last_preview_webp_b64,
+        })
+        return {"status": "saved", "checkpoint": summary, "telemetry": telemetry}
+    except Exception as exc:
+        logger.error("Manual checkpoint save failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Checkpoint save failed: {str(exc)}")
+
+
+@app.post("/api/checkpoints/resume")
+async def resume_latest_checkpoint():
+    """Resumes the latest saved disk checkpoint into the active AstrophotographySession."""
+    try:
+        resumed = session.resume_latest_checkpoint()
+        telemetry = resumed["telemetry"]
+        preview = resumed["preview"]
+        await ws_manager.broadcast_json({
+            "type": "telemetry",
+            **telemetry,
+            "preview": preview,
+        })
+        if session.last_preview_webp_bytes:
+            await ws_manager.broadcast_bytes(session.last_preview_webp_bytes)
+        return {
+            "status": "resumed",
+            "checkpoint": resumed["checkpoint"],
+            "telemetry": telemetry,
+            "preview": preview,
+        }
+    except FileNotFoundError as err:
+        raise HTTPException(status_code=404, detail=str(err))
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+    except Exception as exc:
+        logger.error("Checkpoint resume failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Checkpoint resume failed: {str(exc)}")
 
 
 @app.get("/api/calibration/status")
@@ -1268,30 +1746,7 @@ async def export_master_stack(
         meta = session.session_metadata
 
         if format == "fits":
-            from astropy.io import fits
-
-            # FITS scientific orientation: flip back vertically and store (C, H, W) float32
-            flipped = np.flipud(linear_img).astype(np.float32)
-            fits_data = np.transpose(flipped, (2, 0, 1)) if flipped.ndim == 3 else flipped
-            hdu = fits.PrimaryHDU(fits_data)
-            hdu.header["STACKCNT"] = (stack_count, "Stacked sub-exposures")
-            hdu.header["EXPTIME"] = (round(session.total_exp_seconds, 2), "Total integration (s)")
-            hdu.header["FWHM"] = (round(session.last_fwhm, 3), "Median stellar FWHM (px)")
-            hdu.header["NEURAL"] = (neural_engine.provider_name, "AstroNet accelerator")
-            hdu.header["DATE-OBS"] = (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "UTC export time")
-            if meta.get("objectName"):
-                hdu.header["OBJECT"] = (str(meta["objectName"])[:68], "Target designation")
-            if meta.get("raHours") is not None:
-                hdu.header["RA"] = (round(float(meta["raHours"]) * 15.0, 5), "Target RA (deg)")
-            if meta.get("decDeg") is not None:
-                hdu.header["DEC"] = (round(float(meta["decDeg"]), 5), "Target Dec (deg)")
-            if meta.get("focalLengthMm"):
-                hdu.header["FOCALLEN"] = (round(float(meta["focalLengthMm"]), 1), "Optics focal length (mm)")
-            if meta.get("siteLat") is not None:
-                hdu.header["SITELAT"] = (round(float(meta["siteLat"]), 5), "Site latitude (deg)")
-            if meta.get("siteLon") is not None:
-                hdu.header["SITELONG"] = (round(float(meta["siteLon"]), 5), "Site longitude (deg)")
-
+            hdu = session._build_master_fits_hdu(linear_img)
             buf = io.BytesIO()
             hdu.writeto(buf)
             return Response(
