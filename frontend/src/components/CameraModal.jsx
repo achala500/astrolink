@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { generateQrMatrix } from '../utils/qrcode';
 import { soundEngine } from '../utils/audio';
+import FormField from './ui/FormField';
 
 export default function CameraModal({
   isOpen,
@@ -530,20 +531,24 @@ export default function CameraModal({
               </div>
 
               <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  value={netHost}
-                  onChange={(e) => setNetHost(e.target.value)}
-                  placeholder="Host IP (e.g. 192.168.4.1)"
-                  className="col-span-2 h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none"
-                />
-                <input
-                  type="number"
-                  value={netPort}
-                  onChange={(e) => setNetPort(e.target.value)}
-                  placeholder="Port"
-                  className="h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none"
-                />
+                <FormField label="HOST IP" className="col-span-2">
+                  <input
+                    type="text"
+                    value={netHost}
+                    onChange={(e) => setNetHost(e.target.value)}
+                    placeholder="Host IP (e.g. 192.168.4.1)"
+                    className="w-full h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none focus:border-[#E5A93C]"
+                  />
+                </FormField>
+                <FormField label="PORT">
+                  <input
+                    type="number"
+                    value={netPort}
+                    onChange={(e) => setNetPort(e.target.value)}
+                    placeholder="Port"
+                    className="w-full h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none focus:border-[#E5A93C]"
+                  />
+                </FormField>
               </div>
 
               <button
@@ -599,29 +604,35 @@ export default function CameraModal({
         {activeTab === 'cloud' && (
           <div className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
             <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-3">
-              <div className="label-micro opacity-60">PROCESSING ENGINE ENDPOINT</div>
-              <p className="text-[11px] opacity-75 leading-relaxed">
-                Leave blank to process 100% privately inside your browser (zero server needed), or paste the URL of your deployed Render, Fly.io, Railway, or Docker GPU container for full 32-bit FITS & ONNX neural processing.
-              </p>
-              <div className="flex gap-2">
-                <input
-                  id="conn-cloud-url-input"
-                  type="url"
-                  value={cloudInput}
-                  onChange={(e) => setCloudInput(e.target.value)}
-                  placeholder="https://your-astrolink-api.onrender.com (blank = local)"
-                  className="flex-1 h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none"
-                />
-                <button
-                  id="conn-cloud-save-btn"
-                  type="button"
-                  onClick={handleTestCloud}
-                  disabled={testingCloud}
-                  className="px-4 h-9 rounded-lg bg-[#E5A93C] text-black font-semibold text-xs"
-                >
-                  {testingCloud ? 'Testing...' : 'Save & Test'}
-                </button>
-              </div>
+              <FormField
+                id="conn-cloud-url-input"
+                label="PROCESSING ENGINE ENDPOINT"
+                hint="Leave blank to process 100% privately inside your browser (zero server needed), or paste the URL of your deployed Render, Fly.io, Railway, or Docker GPU container for full 32-bit FITS & ONNX neural processing."
+                hintPosition="above"
+                hintClassName="text-[11px] opacity-75 leading-relaxed mb-3"
+              >
+                {(fieldProps) => (
+                  <div className="flex gap-2">
+                    <input
+                      {...fieldProps}
+                      type="url"
+                      value={cloudInput}
+                      onChange={(e) => setCloudInput(e.target.value)}
+                      placeholder="https://your-astrolink-api.onrender.com (blank = local)"
+                      className="flex-1 h-9 px-3 rounded-lg bg-black border border-white/15 font-instrument text-xs outline-none focus:border-[#E5A93C]"
+                    />
+                    <button
+                      id="conn-cloud-save-btn"
+                      type="button"
+                      onClick={handleTestCloud}
+                      disabled={testingCloud}
+                      className="px-4 h-9 rounded-lg bg-[#E5A93C] text-black font-semibold text-xs"
+                    >
+                      {testingCloud ? 'Testing...' : 'Save & Test'}
+                    </button>
+                  </div>
+                )}
+              </FormField>
               {cloudTestResult && (
                 <div className={`text-[11px] font-instrument ${cloudTestResult.ok ? 'text-[#38B2AC]' : 'text-[#fca5a5]'}`}>
                   {cloudTestResult.msg}

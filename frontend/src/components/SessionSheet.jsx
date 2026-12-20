@@ -14,6 +14,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import PrecisionSlider from './ui/PrecisionSlider';
 
 export default function SessionSheet({
   isOpen,
@@ -213,40 +214,34 @@ export default function SessionSheet({
           </div>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between font-instrument text-xs">
-            <span className="label-micro opacity-60 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5" /> Total Sub-Exposures
-            </span>
-            <span className="font-semibold">{frameCount} frames</span>
-          </div>
-          <input
-            type="range"
-            min="1"
-            max="300"
-            value={frameCount}
-            onChange={(e) => setFrameCount(Number(e.target.value))}
-            className="precision-slider"
-          />
-        </div>
+        <PrecisionSlider
+          className="flex flex-col gap-2"
+          headerClassName="flex items-center justify-between font-instrument text-xs"
+          labelClassName="label-micro opacity-60 flex items-center gap-1.5"
+          valueClassName="font-semibold"
+          icon={<Layers className="w-3.5 h-3.5" aria-hidden="true" />}
+          label="Total Sub-Exposures"
+          min="1"
+          max="300"
+          value={frameCount}
+          onChange={(e) => setFrameCount(Number(e.target.value))}
+          formatValue={(v) => `${Math.round(v)} frames`}
+        />
 
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between font-instrument text-xs">
-            <span className="label-micro opacity-60 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5" /> Sensor Cooldown Settle
-            </span>
-            <span className="font-semibold">{delaySeconds.toFixed(1)}s</span>
-          </div>
-          <input
-            type="range"
-            min="2.0"
-            max="15.0"
-            step="0.5"
-            value={delaySeconds}
-            onChange={(e) => setDelaySeconds(Number(e.target.value))}
-            className="precision-slider"
-          />
-        </div>
+        <PrecisionSlider
+          className="flex flex-col gap-2"
+          headerClassName="flex items-center justify-between font-instrument text-xs"
+          labelClassName="label-micro opacity-60 flex items-center gap-1.5"
+          valueClassName="font-semibold"
+          icon={<ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />}
+          label="Sensor Cooldown Settle"
+          min="2.0"
+          max="15.0"
+          step="0.5"
+          value={delaySeconds}
+          onChange={(e) => setDelaySeconds(Number(e.target.value))}
+          formatValue={(v) => `${v.toFixed(1)}s`}
+        />
 
         <div className="pt-2">
           {isRunning ? (

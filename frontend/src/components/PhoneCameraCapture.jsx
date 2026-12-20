@@ -13,6 +13,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import PrecisionSlider from './ui/PrecisionSlider';
 
 export default function PhoneCameraCapture({
   isCrimson,
@@ -353,72 +354,61 @@ export default function PhoneCameraCapture({
         {(hasExposureCap || hasIsoCap || hasFocusCap || hasZoomCap) ? (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pb-2 border-b border-white/[0.06]">
             {hasExposureCap && (
-              <div>
-                <div className="flex justify-between font-instrument text-[10px] opacity-70 mb-1">
-                  <span>SHUTTER</span>
-                  <span>{Math.round(Number(settings.exposureTime || caps.exposureTime.min) / 1000)}ms</span>
-                </div>
-                <input
-                  type="range"
-                  min={caps.exposureTime.min}
-                  max={caps.exposureTime.max}
-                  step={Math.max(100, Math.round((caps.exposureTime.max - caps.exposureTime.min) / 50))}
-                  value={settings.exposureTime || caps.exposureTime.min}
-                  onChange={(e) => applyTrackConstraint('exposureTime', Number(e.target.value), 'exposureMode', 'manual')}
-                  className="precision-slider"
-                />
-              </div>
+              <PrecisionSlider
+                label="SHUTTER"
+                min={caps.exposureTime.min}
+                max={caps.exposureTime.max}
+                step={Math.max(100, Math.round((caps.exposureTime.max - caps.exposureTime.min) / 50))}
+                value={settings.exposureTime || caps.exposureTime.min}
+                onChange={(e) => applyTrackConstraint('exposureTime', Number(e.target.value), 'exposureMode', 'manual')}
+                formatValue={(v) => `${Math.round(Number(v) / 1000)}ms`}
+                headerClassName="flex justify-between font-instrument text-[10px] opacity-70 mb-1"
+                labelClassName=""
+                valueClassName=""
+              />
             )}
             {hasIsoCap && (
-              <div>
-                <div className="flex justify-between font-instrument text-[10px] opacity-70 mb-1">
-                  <span>ISO GAIN</span>
-                  <span>{Math.round(settings.iso || caps.iso.min)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={caps.iso.min}
-                  max={caps.iso.max}
-                  step={caps.iso.step || 50}
-                  value={settings.iso || caps.iso.min}
-                  onChange={(e) => applyTrackConstraint('iso', Number(e.target.value))}
-                  className="precision-slider"
-                />
-              </div>
+              <PrecisionSlider
+                label="ISO GAIN"
+                min={caps.iso.min}
+                max={caps.iso.max}
+                step={caps.iso.step || 50}
+                value={settings.iso || caps.iso.min}
+                onChange={(e) => applyTrackConstraint('iso', Number(e.target.value))}
+                formatValue={(v) => `${Math.round(v)}`}
+                valueText={`ISO ${Math.round(settings.iso || caps.iso.min)}`}
+                headerClassName="flex justify-between font-instrument text-[10px] opacity-70 mb-1"
+                labelClassName=""
+                valueClassName=""
+              />
             )}
             {hasFocusCap && (
-              <div>
-                <div className="flex justify-between font-instrument text-[10px] opacity-70 mb-1">
-                  <span>INFINITY FOCUS</span>
-                  <span>{Number(settings.focusDistance || caps.focusDistance.max).toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={caps.focusDistance.min}
-                  max={caps.focusDistance.max}
-                  step={caps.focusDistance.step || 0.02}
-                  value={settings.focusDistance || caps.focusDistance.max}
-                  onChange={(e) => applyTrackConstraint('focusDistance', Number(e.target.value), 'focusMode', 'manual')}
-                  className="precision-slider"
-                />
-              </div>
+              <PrecisionSlider
+                label="INFINITY FOCUS"
+                min={caps.focusDistance.min}
+                max={caps.focusDistance.max}
+                step={caps.focusDistance.step || 0.02}
+                value={settings.focusDistance || caps.focusDistance.max}
+                onChange={(e) => applyTrackConstraint('focusDistance', Number(e.target.value), 'focusMode', 'manual')}
+                formatValue={(v) => Number(v).toFixed(2)}
+                headerClassName="flex justify-between font-instrument text-[10px] opacity-70 mb-1"
+                labelClassName=""
+                valueClassName=""
+              />
             )}
             {hasZoomCap && (
-              <div>
-                <div className="flex justify-between font-instrument text-[10px] opacity-70 mb-1">
-                  <span>OPTICAL ZOOM</span>
-                  <span>{Number(settings.zoom || 1).toFixed(1)}x</span>
-                </div>
-                <input
-                  type="range"
-                  min={caps.zoom.min}
-                  max={caps.zoom.max}
-                  step={caps.zoom.step || 0.1}
-                  value={settings.zoom || 1}
-                  onChange={(e) => applyTrackConstraint('zoom', Number(e.target.value))}
-                  className="precision-slider"
-                />
-              </div>
+              <PrecisionSlider
+                label="OPTICAL ZOOM"
+                min={caps.zoom.min}
+                max={caps.zoom.max}
+                step={caps.zoom.step || 0.1}
+                value={settings.zoom || 1}
+                onChange={(e) => applyTrackConstraint('zoom', Number(e.target.value))}
+                formatValue={(v) => `${Number(v).toFixed(1)}x`}
+                headerClassName="flex justify-between font-instrument text-[10px] opacity-70 mb-1"
+                labelClassName=""
+                valueClassName=""
+              />
             )}
           </div>
         ) : cameraActive ? (

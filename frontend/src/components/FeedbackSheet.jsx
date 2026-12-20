@@ -19,6 +19,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import FormField from './ui/FormField';
 
 const CATEGORIES = [
   { id: 'bug', label: 'Bug Report', icon: Bug },
@@ -397,14 +398,19 @@ export default function FeedbackSheet({ isCrimson, backendUrl }) {
                   ))}
                 </div>
 
-                <textarea
-                  rows={3}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Describe observation notes or camera behavior... Ctrl+V pastes a screenshot."
-                  className="w-full p-3 rounded-xl bg-black/70 border border-white/15 text-xs focus:outline-none focus:border-[#E5A93C]/60 resize-none"
+                <FormField
+                  label="OBSERVATION NOTES"
+                  hint="Ctrl+V pastes a screenshot from your clipboard."
                   required
-                />
+                >
+                  <textarea
+                    rows={3}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Describe observation notes or camera behavior..."
+                    className="w-full p-3 rounded-xl bg-black/70 border border-white/15 text-xs focus:outline-none focus:border-[#E5A93C]/60 resize-none"
+                  />
+                </FormField>
 
                 {inlineNotice && <p className="text-xs text-[#E5A93C] font-instrument">{inlineNotice}</p>}
 

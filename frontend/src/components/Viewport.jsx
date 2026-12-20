@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import PrecisionSlider from './ui/PrecisionSlider';
 
 export default function Viewport({
   previewUrl,
@@ -641,14 +642,16 @@ export default function Viewport({
       {effectiveSplit && stackCount >= 1 && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full instrument-panel flex items-center gap-3 text-[11px] font-instrument">
           <span className="opacity-65">SUB #1</span>
-          <input
+          <PrecisionSlider
             id="viewport-split-slider"
-            type="range"
+            label="Before and after split comparison"
+            hideLabel
             min="5"
             max="95"
             value={splitPct}
             onChange={(e) => setSplitPct(Number(e.target.value))}
-            className="precision-slider w-32"
+            formatValue={(v) => `${Math.round(v)}% master`}
+            inputClassName="precision-slider w-32"
           />
           <span className={isCrimson ? 'text-red-400' : 'text-[#E5A93C]'}>MASTER ({stackCount})</span>
         </div>

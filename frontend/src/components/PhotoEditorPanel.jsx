@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { soundEngine } from '../utils/audio';
+import PrecisionSlider from './ui/PrecisionSlider';
 
 const DEFAULTS = {
   clearCityGlow: true,
@@ -259,25 +260,18 @@ export default function PhotoEditorPanel({
   };
 
   const renderSlider = (id, label, hint, key, min, max, step, fmt = (v) => v.toFixed(2)) => (
-    <div key={id}>
-      <div className="flex justify-between items-baseline mb-1">
-        <div>
-          <span className="text-[11px] font-medium">{label}</span>
-          {hint && <p className="text-[10px] opacity-50 leading-tight">{hint}</p>}
-        </div>
-        <span className="font-instrument text-[10px] opacity-75">{fmt(Number(localCfg[key] ?? 0))}</span>
-      </div>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={localCfg[key] ?? 0}
-        onChange={(e) => commitPatch({ [key]: Number(e.target.value) })}
-        className="precision-slider"
-      />
-    </div>
+    <PrecisionSlider
+      key={id}
+      id={id}
+      label={label}
+      hint={hint}
+      min={min}
+      max={max}
+      step={step}
+      value={localCfg[key] ?? 0}
+      onChange={(e) => commitPatch({ [key]: Number(e.target.value) })}
+      formatValue={fmt}
+    />
   );
 
   return (

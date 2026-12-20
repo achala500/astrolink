@@ -14,6 +14,8 @@ import {
   Telescope,
 } from 'lucide-react';
 import { BRIGHT_STARS, CONSTELLATIONS, DEEP_SKY_CATALOG } from '../data/astroCatalog';
+import PrecisionSlider from './ui/PrecisionSlider';
+import FormField from './ui/FormField';
 import {
   angularSeparationDeg,
   bvToHexColor,
@@ -636,15 +638,17 @@ export default function SkyMapView({
                 <span className="text-[#38B2AC]">({timeOffsetHrs > 0 ? `+${timeOffsetHrs}h` : `${timeOffsetHrs}h`})</span>
               )}
             </div>
-            <input
+            <PrecisionSlider
               id="skymap-time-slider"
-              type="range"
+              label="Sky map time offset"
+              hideLabel
               min="-12"
               max="12"
               step="0.5"
               value={timeOffsetHrs}
               onChange={(e) => setTimeOffsetHrs(Number(e.target.value))}
-              className="precision-slider w-28 sm:w-40"
+              formatValue={(v) => (v === 0 ? 'Now' : `${v > 0 ? '+' : ''}${v} hours`)}
+              inputClassName="precision-slider w-28 sm:w-40"
             />
             <button
               type="button"
@@ -692,17 +696,19 @@ export default function SkyMapView({
       <aside className="w-full lg:w-[390px] max-h-[48vh] lg:max-h-full border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-black/95 flex flex-col overflow-hidden">
         {/* Search & Filter Header */}
         <div className="p-4 border-b border-white/[0.08] space-y-2.5 flex-shrink-0">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-3 opacity-50" />
+          <FormField
+            id="skymap-search"
+            label="TARGET SEARCH"
+            icon={<Search aria-hidden="true" className="w-3.5 h-3.5 absolute left-3 top-3 opacity-50 pointer-events-none" />}
+          >
             <input
-              id="skymap-search"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search 130+ objects (M42, Andromeda, Veil, Jupiter)..."
               className="w-full h-9 pl-9 pr-3 rounded-xl text-xs bg-white/[0.04] border border-white/15 outline-none focus:border-[#E5A93C]"
             />
-          </div>
+          </FormField>
 
           <div className="flex flex-wrap gap-1">
             {[

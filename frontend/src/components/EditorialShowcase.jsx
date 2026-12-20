@@ -14,6 +14,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { BRIGHT_STARS, CONSTELLATIONS, DEEP_SKY_CATALOG } from '../data/astroCatalog';
+import PrecisionSlider from './ui/PrecisionSlider';
 import {
   bvToHexColor,
   formatRaHours,
@@ -605,36 +606,30 @@ export default function EditorialShowcase({
                 </svg>
 
                 <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <div className="flex justify-between font-instrument text-[10px] mb-1.5 opacity-75">
-                      <span>SKY PEDESTAL</span>
-                      <span>{(curveTargetBg * 100).toFixed(0)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.10"
-                      max="0.45"
-                      step="0.01"
-                      value={curveTargetBg}
-                      onChange={(e) => setCurveTargetBg(Number(e.target.value))}
-                      className="precision-slider"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between font-instrument text-[10px] mb-1.5 opacity-75">
-                      <span>ARCSINH BETA</span>
-                      <span>{curveBeta}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="5"
-                      max="250"
-                      step="5"
-                      value={curveBeta}
-                      onChange={(e) => setCurveBeta(Number(e.target.value))}
-                      className="precision-slider"
-                    />
-                  </div>
+                  <PrecisionSlider
+                    label="SKY PEDESTAL"
+                    min="0.10"
+                    max="0.45"
+                    step="0.01"
+                    value={curveTargetBg}
+                    onChange={(e) => setCurveTargetBg(Number(e.target.value))}
+                    formatValue={(v) => `${(v * 100).toFixed(0)}%`}
+                    headerClassName="flex justify-between font-instrument text-[10px] mb-1.5 opacity-75"
+                    labelClassName=""
+                    valueClassName=""
+                  />
+                  <PrecisionSlider
+                    label="ARCSINH BETA"
+                    min="5"
+                    max="250"
+                    step="5"
+                    value={curveBeta}
+                    onChange={(e) => setCurveBeta(Number(e.target.value))}
+                    formatValue={(v) => `${Math.round(v)}`}
+                    headerClassName="flex justify-between font-instrument text-[10px] mb-1.5 opacity-75"
+                    labelClassName=""
+                    valueClassName=""
+                  />
                 </div>
               </div>
             </div>
