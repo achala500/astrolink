@@ -838,7 +838,7 @@ async def lifespan(app: FastAPI):
                 addresses=[socket.inet_aton(local_ip)],
                 port=8080,
                 server="astrolink.local.",
-                properties={"path": "/"},
+                properties={"path": "/", "app": "astrolink"},
             )
             zeroconf_instance.register_service(service_info)
             logger.info("Zero-Config mDNS broadcast active: astrolink.local:8080 on %s", local_ip)
@@ -935,6 +935,7 @@ async def captive_windows():
 async def health_check():
     """Lightweight cloud container health check endpoint."""
     return {
+        "app": "astrolink",
         "status": "ok",
         "neuralProvider": neural_engine.provider_name,
         "stackCount": session.stacker.total_frames_processed,
