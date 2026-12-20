@@ -21,6 +21,7 @@ Validates:
 from __future__ import annotations
 
 import io
+import logging
 import sys
 import time
 from pathlib import Path
@@ -29,6 +30,7 @@ from typing import List, Tuple
 import cv2
 import numpy as np
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +39,15 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.app.hardware.intervalometer import CameraIntervalometer
 from backend.app.hardware.tether import CapturedFrame, GPhotoTetherDaemon
-from backend.app.main import app, intervalometer, session, ws_manager
+from backend.app.main import (
+    DEFAULT_CORS_ORIGINS,
+    app,
+    configure_cors,
+    intervalometer,
+    resolve_cors_config,
+    session,
+    ws_manager,
+)
 from backend.app.pipeline.ingest import load_universal_frame
 
 
@@ -387,3 +397,124 @@ def test_hardware_tether_daemon() -> None:
 
     daemon.stop()
     assert daemon.is_running is False
+
+
+# =====================================================================
+# 6. CORS ALLOWLIST & SECURITY REGRESSION TESTS
+# =====================================================================
+
+
+def test_cors_default_blocks_untrusted_and_allows_localhost(client: TestClient) -> None:
+    """Verifies default CORS policy blocks untrusted origins and allows explicit localhost origins."""
+    untrusted_origin = "https://example.invalid"
+
+    preflight_untrusted = client.options(
+        "/api/reset",
+        headers={
+            "Origin": untrusted_origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type",
+        },
+    )
+    assert "access-control-allow-origin" not in preflight_untrusted.headers
+
+    status_untrusted = client.get("/api/status", headers={"Origin": untrusted_origin})
+    assert status_untrusted.status_code == 200
+    assert "access-control-allow-origin" not in status_untrusted.headers
+
+    # Same-origin request (no Origin header) continues to work
+    status_same_origin = client.get("/api/status")
+    assert status_same_origin.status_code == 200
+
+    # Explicit localhost origins are allowed with explicit methods and headers
+    for allowed_origin in DEFAULT_CORS_ORIGINS:
+        preflight_ok = client.options(
+            "/api/reset",
+            headers={
+                "Origin": allowed_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type, Authorization",
+            },
+        )
+        assert preflight_ok.status_code == 200
+        assert preflight_ok.headers.get("access-control-allow-origin") == allowed_origin
+
+        status_ok = client.get("/api/status", headers={"Origin": allowed_origin})
+        assert status_ok.status_code == 200
+        assert status_ok.headers.get("access-control-allow-origin") == allowed_origin
+
+    # Disallowed method and header are rejected even for an allowed origin
+    disallowed_method = client.options(
+        "/api/reset",
+        headers={
+            "Origin": "http://localhost:8080",
+            "Access-Control-Request-Method": "DELETE",
+        },
+    )
+    assert disallowed_method.status_code == 400
+
+    disallowed_header = client.options(
+        "/api/reset",
+        headers={
+            "Origin": "http://localhost:8080",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "X-Untrusted-Header",
+        },
+    )
+    assert disallowed_header.status_code == 400
+
+
+def test_cors_empty_or_whitespace_falls_back_to_localhost(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifies empty, unset, or whitespace-only ASTROLINK_ALLOWED_ORIGINS uses localhost defaults."""
+    monkeypatch.delenv("ASTROLINK_ALLOWED_ORIGINS", raising=False)
+    assert resolve_cors_config() == (list(DEFAULT_CORS_ORIGINS), True)
+
+    for raw in ("", "   ", " , , "):
+        origins, credentials = resolve_cors_config(raw)
+        assert origins == list(DEFAULT_CORS_ORIGINS)
+        assert credentials is True
+
+
+def test_cors_explicit_origin_override() -> None:
+    """Verifies setting ASTROLINK_ALLOWED_ORIGINS restricts CORS to only the configured origin."""
+    allowed_origin = "https://astrolink.example.com"
+    test_app = FastAPI()
+    configure_cors(test_app, raw_origins=allowed_origin)
+
+    @test_app.get("/api/status")
+    async def _status():
+        return {"ok": True}
+
+    @test_app.post("/api/reset")
+    async def _reset():
+        return {"reset": True}
+
+    with TestClient(test_app) as custom_client:
+        allowed_resp = custom_client.get("/api/status", headers={"Origin": allowed_origin})
+        assert allowed_resp.status_code == 200
+        assert allowed_resp.headers.get("access-control-allow-origin") == allowed_origin
+        assert allowed_resp.headers.get("access-control-allow-credentials") == "true"
+
+        untrusted_resp = custom_client.get("/api/status", headers={"Origin": "https://example.invalid"})
+        assert untrusted_resp.status_code == 200
+        assert "access-control-allow-origin" not in untrusted_resp.headers
+
+        localhost_resp = custom_client.get("/api/status", headers={"Origin": "http://localhost:8080"})
+        assert localhost_resp.status_code == 200
+        assert "access-control-allow-origin" not in localhost_resp.headers
+
+
+def test_cors_wildcard_disables_credentials_and_warns(caplog: pytest.LogCaptureFixture) -> None:
+    """Verifies explicit '*' disables allow_credentials and logs a startup warning."""
+    with caplog.at_level(logging.WARNING, logger="astrolink.server"):
+        origins, credentials = resolve_cors_config("*")
+        assert origins == ["*"]
+        assert credentials is False
+        assert any("wildcard" in rec.message.lower() for rec in caplog.records)
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="astrolink.server"):
+        origins_mixed, credentials_mixed = resolve_cors_config("https://astrolink.example.com, *")
+        assert origins_mixed == ["https://astrolink.example.com", "*"]
+        assert credentials_mixed is False
+        assert any("wildcard" in rec.message.lower() for rec in caplog.records)

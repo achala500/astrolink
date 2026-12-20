@@ -12,4 +12,8 @@ services:
         value: 8080
       - key: PYTHONUNBUFFERED
         value: "1"
+      # Optional: comma-separated remote frontend origins (e.g. "https://example.github.io").
+      # Leave unset/empty to use the explicit localhost default allowlist.
+      - key: ASTROLINK_ALLOWED_ORIGINS
+        sync: false
     autoDeploy: true
