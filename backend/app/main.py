@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hmac
 import io
 import json
 import logging
@@ -37,7 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import FastAPI, File, Header, HTTPException, Query, Response, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -143,17 +144,47 @@ _PAIR_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 class PairingManager:
-    """Manages short cryptographic pairing codes for remote phones & camera agents."""
+    """Manages short cryptographic pairing codes and per-device upload tokens."""
 
-    def __init__(self) -> None:
+    PAIR_TTL_SECONDS = 14400
+
+    def __init__(self, ttl_seconds: int = PAIR_TTL_SECONDS) -> None:
         self._lock = threading.RLock()
+        self.ttl_seconds = ttl_seconds
         self.sessions: Dict[str, Dict[str, Any]] = {}
+        self._tokens: Dict[str, Dict[str, Any]] = {}
+
+    @staticmethod
+    def _sanitize_device(device: Dict[str, Any]) -> Dict[str, Any]:
+        sanitized: Dict[str, Any] = {
+            "name": device.get("name", "Remote Camera"),
+            "kind": device.get("kind", "phone"),
+            "connectedAt": device.get("connectedAt"),
+            "lastSeen": device.get("lastSeen"),
+        }
+        if "framesSent" in device:
+            sanitized["framesSent"] = int(device["framesSent"])
+        return sanitized
 
     def _prune_expired(self) -> None:
         now = time.time()
-        expired = [k for k, v in self.sessions.items() if now - v.get("createdAt", 0) > 14400]
+        expired = [k for k, v in self.sessions.items() if now - v.get("createdAt", 0) > self.ttl_seconds]
         for k in expired:
             self.sessions.pop(k, None)
+        if expired:
+            expired_set = set(expired)
+            stale_tokens = [tok for tok, meta in self._tokens.items() if meta.get("code") in expired_set]
+            for tok in stale_tokens:
+                self._tokens.pop(tok, None)
+
+    def _find_session_code(self, clean: str) -> Optional[str]:
+        if not clean:
+            return None
+        matched: Optional[str] = None
+        for existing_code in self.sessions.keys():
+            if hmac.compare_digest(existing_code, clean):
+                matched = existing_code
+        return matched
 
     def create_code(self, target_name: Optional[str] = None) -> Dict[str, Any]:
         with self._lock:
@@ -165,54 +196,132 @@ class PairingManager:
                 "targetName": target_name or "",
                 "devices": [],
             }
-            return dict(self.sessions[code])
+            return {
+                "code": code,
+                "createdAt": self.sessions[code]["createdAt"],
+                "targetName": self.sessions[code]["targetName"],
+                "devices": [],
+            }
 
     def join_code(self, code: str, device_name: str, device_kind: str = "phone") -> Dict[str, Any]:
         clean = str(code or "").strip().upper()
         with self._lock:
             self._prune_expired()
-            if clean not in self.sessions:
+            matched_code = self._find_session_code(clean)
+            if matched_code is None:
                 raise ValueError("Pairing code not found or expired.")
-            entry = self.sessions[clean]
+            entry = self.sessions[matched_code]
             dev_name = str(device_name or "Remote Camera").strip()[:64]
+            dev_kind = str(device_kind or "phone").strip()[:24] or "phone"
             existing = next((d for d in entry["devices"] if d["name"] == dev_name), None)
             now = time.time()
             if existing:
                 existing["lastSeen"] = now
-                existing["kind"] = device_kind
+                existing["kind"] = dev_kind
             else:
                 entry["devices"].append({
                     "name": dev_name,
-                    "kind": str(device_kind or "phone")[:24],
+                    "kind": dev_kind,
                     "connectedAt": now,
                     "lastSeen": now,
                 })
-            return dict(entry)
 
-    def record_upload(self, code: Optional[str], device_name: str) -> None:
-        if not code:
-            return
-        clean = str(code).strip().upper()
+            # Rotate any previous upload token issued for this (session, device) pair
+            stale_device_tokens = [
+                tok
+                for tok, meta in self._tokens.items()
+                if meta.get("code") == matched_code and meta.get("deviceName") == dev_name
+            ]
+            for tok in stale_device_tokens:
+                self._tokens.pop(tok, None)
+
+            upload_token = secrets.token_urlsafe(32)
+            self._tokens[upload_token] = {
+                "code": matched_code,
+                "deviceName": dev_name,
+                "deviceKind": dev_kind,
+                "issuedAt": now,
+            }
+            return {
+                "createdAt": entry["createdAt"],
+                "targetName": entry["targetName"],
+                "devices": [self._sanitize_device(d) for d in entry["devices"]],
+                "uploadToken": upload_token,
+            }
+
+    def verify_upload_token(self, token: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not token or not isinstance(token, str):
+            return None
+        candidate = token.strip()
+        if not candidate:
+            return None
         with self._lock:
-            if clean in self.sessions:
-                dev = next((d for d in self.sessions[clean]["devices"] if d["name"] == device_name), None)
-                if dev:
-                    dev["lastSeen"] = time.time()
-                    dev["framesSent"] = int(dev.get("framesSent", 0)) + 1
+            self._prune_expired()
+            matched_meta: Optional[Dict[str, Any]] = None
+            for stored_token, meta in self._tokens.items():
+                if hmac.compare_digest(stored_token, candidate):
+                    matched_meta = meta
+            if matched_meta is None:
+                return None
+            if matched_meta.get("code") not in self.sessions:
+                return None
+            return dict(matched_meta)
+
+    def record_upload_by_token(
+        self,
+        token: Optional[str],
+        device_name: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        if not token or not isinstance(token, str):
+            return None
+        candidate = token.strip()
+        if not candidate:
+            return None
+        with self._lock:
+            self._prune_expired()
+            matched_meta: Optional[Dict[str, Any]] = None
+            for stored_token, meta in self._tokens.items():
+                if hmac.compare_digest(stored_token, candidate):
+                    matched_meta = meta
+            if matched_meta is None:
+                return None
+            code = matched_meta.get("code")
+            if code not in self.sessions:
+                return None
+            target_dev_name = matched_meta.get("deviceName") or device_name
+            dev = next((d for d in self.sessions[code]["devices"] if d["name"] == target_dev_name), None)
+            if dev:
+                dev["lastSeen"] = time.time()
+                dev["framesSent"] = int(dev.get("framesSent", 0)) + 1
+            return dict(matched_meta)
 
     def get_status(self, code: Optional[str] = None) -> Dict[str, Any]:
         with self._lock:
             self._prune_expired()
             if code:
                 clean = str(code).strip().upper()
-                return dict(self.sessions.get(clean) or {"code": clean, "devices": [], "valid": False})
-            latest = list(self.sessions.values())[-1] if self.sessions else None
-            all_devices: List[Dict[str, Any]] = []
-            for s in self.sessions.values():
-                for d in s["devices"]:
-                    all_devices.append({**d, "code": s["code"]})
+                matched_code = self._find_session_code(clean)
+                if matched_code is None:
+                    return {
+                        "valid": False,
+                        "activeSessionCount": len(self.sessions),
+                        "devices": [],
+                    }
+                entry = self.sessions[matched_code]
+                return {
+                    "valid": True,
+                    "createdAt": entry["createdAt"],
+                    "targetName": entry["targetName"],
+                    "activeSessionCount": len(self.sessions),
+                    "devices": [self._sanitize_device(d) for d in entry["devices"]],
+                }
+            all_devices: List[Dict[str, Any]] = [
+                self._sanitize_device(d)
+                for s in self.sessions.values()
+                for d in s["devices"]
+            ]
             return {
-                "activeCode": latest["code"] if latest else None,
+                "activeSessionCount": len(self.sessions),
                 "devices": all_devices,
             }
 
@@ -947,13 +1056,26 @@ async def upload_frame(
     exposure_seconds: float = Query(30.0, ge=0.05, le=3600.0),
     pair_code: Optional[str] = Query(None),
     device_name: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
 ):
     """Ingests multipart sub-exposures through universal decoding into West-Welford Stacker."""
+    token: Optional[str] = None
+    if authorization:
+        scheme, _, creds = authorization.strip().partition(" ")
+        if scheme.lower() == "bearer" and creds.strip():
+            token = creds.strip()
+
+    auth_meta = pairing_manager.record_upload_by_token(token, device_name=device_name)
+    if auth_meta is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing, invalid, or expired upload token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     try:
         data = await file.read()
         filename = file.filename or "sub_exposure.jpg"
-        if pair_code:
-            pairing_manager.record_upload(pair_code, device_name or "Remote Phone")
 
         result = session.process_sub_exposure(data, filename=filename, sub_exp_seconds=exposure_seconds)
 
@@ -987,6 +1109,8 @@ async def upload_frame(
             "preview": preview,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Failed to ingest frame: %s", e, exc_info=True)
         raise HTTPException(
@@ -1130,7 +1254,7 @@ async def join_pairing_code(payload: Dict[str, Any]):
 
 @app.get("/api/pair/status")
 async def get_pairing_status(code: Optional[str] = Query(None)):
-    """Returns active pairing code and connected devices."""
+    """Returns non-sensitive pairing metadata (active session count and connected devices)."""
     return pairing_manager.get_status(code=code)
 
 

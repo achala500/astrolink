@@ -26,7 +26,7 @@ from backend.app.hardware.network_devices import (
     probe_indi_server,
     slew_alpaca_mount,
 )
-from backend.app.main import app, intervalometer, session
+from backend.app.main import app, intervalometer, pairing_manager, session
 from backend.app.pipeline.alignment import align_frame, build_reference_anchor
 from backend.app.pipeline.calibration import CalibrationBank
 from backend.app.pipeline.editor import (
@@ -384,7 +384,11 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
 
         pair_join = client.post("/api/pair/join", json={"code": pair_code, "deviceName": "iPhone 15 Pro", "deviceKind": "phone"})
         assert pair_join.status_code == 200
-        assert pair_join.json()["devices"][0]["name"] == "iPhone 15 Pro"
+        pair_join_data = pair_join.json()
+        assert pair_join_data["devices"][0]["name"] == "iPhone 15 Pro"
+        upload_token = pair_join_data.get("uploadToken")
+        assert isinstance(upload_token, str) and len(upload_token) >= 32
+        auth_headers = {"Authorization": f"Bearer {upload_token}"}
 
         # 2. Calibration Bank Upload & Status
         dark_bytes = _encode_png_bytes(np.full((240, 240, 3), 0.02, dtype=np.float32))
@@ -399,7 +403,8 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
             raw_bytes = _encode_png_bytes(arr)
             r = client.post(
                 "/api/upload",
-                params={"pair_code": pair_code, "device_name": "iPhone 15 Pro"},
+                headers=auth_headers,
+                params={"device_name": "iPhone 15 Pro"},
                 files={"file": (f"sub_{idx}.png", raw_bytes, "image/png")},
             )
             assert r.status_code == 200, r.text
@@ -453,4 +458,132 @@ def test_real_world_api_endpoints_calibration_pairing_and_exports() -> None:
 
         # Cleanup
         session.calibration.clear("all")
+        intervalometer.stop_sequence()
+
+
+def test_pairing_code_redaction_and_upload_token_enforcement() -> None:
+    """Verifies pairing codes/tokens are never leaked in status/WS payloads and /api/upload enforces Bearer tokens."""
+    with TestClient(app) as client:
+        session.reset()
+        session.calibration.clear("all")
+        with pairing_manager._lock:
+            pairing_manager.sessions.clear()
+            pairing_manager._tokens.clear()
+
+        # 1. Create pairing session and join a device
+        created_resp = client.post("/api/pair/create", json={"targetName": "M31-Security"})
+        assert created_resp.status_code == 200
+        pair_code = created_resp.json()["code"]
+        assert len(pair_code) == 6
+
+        join_resp = client.post(
+            "/api/pair/join",
+            json={"code": pair_code, "deviceName": "Field iPhone", "deviceKind": "phone"},
+        )
+        assert join_resp.status_code == 200
+        join_data = join_resp.json()
+        upload_token = join_data.get("uploadToken")
+        assert isinstance(upload_token, str) and len(upload_token) >= 32
+        assert "code" not in join_data
+
+        # 2. Public GET /api/pair/status must never expose activeCode, code, or uploadToken
+        pair_status_resp = client.get("/api/pair/status")
+        assert pair_status_resp.status_code == 200
+        pair_status = pair_status_resp.json()
+        assert "activeCode" not in pair_status
+        assert pair_status["activeSessionCount"] == 1
+        assert [d["name"] for d in pair_status["devices"]] == ["Field iPhone"]
+        for dev in pair_status["devices"]:
+            assert "code" not in dev
+            assert "token" not in dev
+            assert "uploadToken" not in dev
+        assert pair_code not in json.dumps(pair_status)
+        assert upload_token not in json.dumps(pair_status)
+
+        # Querying /api/pair/status?code=... also must not leak code or tokens
+        scoped_status_resp = client.get("/api/pair/status", params={"code": pair_code})
+        assert scoped_status_resp.status_code == 200
+        scoped_status = scoped_status_resp.json()
+        assert scoped_status["valid"] is True
+        assert "activeCode" not in scoped_status
+        assert "code" not in scoped_status
+        assert pair_code not in json.dumps(scoped_status)
+        assert upload_token not in json.dumps(scoped_status)
+
+        # 3. GET /api/status must never expose activeCode, code, or uploadToken
+        full_status_resp = client.get("/api/status")
+        assert full_status_resp.status_code == 200
+        full_status = full_status_resp.json()
+        pairing_block = full_status.get("pairing") or {}
+        assert "activeCode" not in pairing_block
+        assert pairing_block.get("activeSessionCount") == 1
+        assert [d["name"] for d in pairing_block.get("devices", [])] == ["Field iPhone"]
+        assert pair_code not in json.dumps(pairing_block)
+        assert upload_token not in json.dumps(pairing_block)
+
+        # 4. WS /ws initial telemetry must never expose activeCode, code, or uploadToken
+        with client.websocket_connect("/ws") as ws:
+            ws_msg = ws.receive_json()
+            ws_pairing = ws_msg.get("pairing") or {}
+            assert "activeCode" not in ws_pairing
+            assert ws_pairing.get("activeSessionCount") == 1
+            assert pair_code not in json.dumps(ws_pairing)
+            assert upload_token not in json.dumps(ws_pairing)
+
+        # 5. Unauthorized uploads must be rejected with HTTP 401 without mutating stackCount
+        star_png = _encode_png_bytes(_make_star_field_rgb(h=240, w=240, sigma_psf=1.7, noise_std=0.015, seed=55))
+
+        resp_missing = client.post(
+            "/api/upload",
+            files={"file": ("unauth_missing.png", star_png, "image/png")},
+        )
+        assert resp_missing.status_code == 401
+
+        resp_invalid_code = client.post(
+            "/api/upload",
+            params={"pair_code": "INVALID", "device_name": "UntrustedClient"},
+            files={"file": ("unauth_invalid_code.png", star_png, "image/png")},
+        )
+        assert resp_invalid_code.status_code == 401
+
+        resp_code_without_token = client.post(
+            "/api/upload",
+            params={"pair_code": pair_code, "device_name": "Field iPhone"},
+            files={"file": ("unauth_code_only.png", star_png, "image/png")},
+        )
+        assert resp_code_without_token.status_code == 401
+
+        resp_bad_token = client.post(
+            "/api/upload",
+            headers={"Authorization": "Bearer definitely-not-a-valid-token"},
+            files={"file": ("unauth_bad_token.png", star_png, "image/png")},
+        )
+        assert resp_bad_token.status_code == 401
+        assert session.stacker.total_frames_processed == 0
+
+        # 6. Authorized paired upload succeeds and increments framesSent
+        resp_ok = client.post(
+            "/api/upload",
+            headers={"Authorization": f"Bearer {upload_token}"},
+            files={"file": ("paired_frame.png", star_png, "image/png")},
+        )
+        assert resp_ok.status_code == 200, resp_ok.text
+        assert resp_ok.json()["telemetry"]["stackCount"] == 1
+        updated_devices = client.get("/api/pair/status").json()["devices"]
+        assert updated_devices[0]["framesSent"] == 1
+
+        # 7. Expired pairing session (> 14400s TTL) revokes associated upload tokens and returns 401
+        with pairing_manager._lock:
+            pairing_manager.sessions[pair_code]["createdAt"] = time.time() - 14405
+
+        resp_expired = client.post(
+            "/api/upload",
+            headers={"Authorization": f"Bearer {upload_token}"},
+            files={"file": ("expired_frame.png", star_png, "image/png")},
+        )
+        assert resp_expired.status_code == 401
+        assert client.get("/api/pair/status").json()["activeSessionCount"] == 0
+
+        # Cleanup
+        session.reset()
         intervalometer.stop_sequence()
