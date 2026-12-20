@@ -10,9 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  issues: write
-  security-events: write
+  contents: read
 
 jobs:
   python-security-scan:
@@ -67,6 +65,8 @@ jobs:
     needs: [python-security-scan, frontend-security-audit]
     if: failure()
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - name: Create Actionable Security Issue for Jules
         uses: actions/github-script@v7
